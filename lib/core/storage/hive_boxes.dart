@@ -1,0 +1,22 @@
+import 'package:hive_flutter/hive_flutter.dart';
+
+abstract final class HiveBoxes {
+  static const String cafesBox = 'cafes_box';
+  static const String pendingOrdersBox = 'pending_orders_box';
+  static const String userPreferencesBox = 'user_preferences_box';
+
+  static Future<void> initBoxes() async {
+    await Future.wait([
+      Hive.openBox<dynamic>(cafesBox),
+      Hive.openBox<dynamic>(pendingOrdersBox),
+      Hive.openBox<dynamic>(userPreferencesBox),
+    ]);
+  }
+
+  static Box<dynamic> get cafes => Hive.box<dynamic>(cafesBox);
+
+  static Box<dynamic> get pendingOrders => Hive.box<dynamic>(pendingOrdersBox);
+
+  static Box<dynamic> get userPreferences =>
+      Hive.box<dynamic>(userPreferencesBox);
+}
