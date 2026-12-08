@@ -1,11 +1,16 @@
 import 'package:hive_flutter/hive_flutter.dart';
 
+import '../../features/food_directory/data/models/cafe_hive_model.dart';
+
 abstract final class HiveBoxes {
   static const String cafesBox = 'cafes_box';
   static const String pendingOrdersBox = 'pending_orders_box';
   static const String userPreferencesBox = 'user_preferences_box';
 
   static Future<void> initBoxes() async {
+    if (!Hive.isAdapterRegistered(1)) {
+      Hive.registerAdapter(CafeHiveModelAdapter());
+    }
     await Future.wait([
       Hive.openBox<dynamic>(cafesBox),
       Hive.openBox<dynamic>(pendingOrdersBox),
