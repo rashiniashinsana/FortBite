@@ -1,4 +1,3 @@
-/// Base failure class used with `fpdart` [Either<Failure, T>] in domain/data layers.
 sealed class Failure {
   const Failure(this.message, {this.statusCode});
 
@@ -18,7 +17,8 @@ sealed class Failure {
   int get hashCode => Object.hash(runtimeType, message, statusCode);
 
   @override
-  String toString() => '$runtimeType(message: $message, statusCode: $statusCode)';
+  String toString() =>
+      '$runtimeType(message: $message, statusCode: $statusCode)';
 }
 
 final class ServerFailure extends Failure {

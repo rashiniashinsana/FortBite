@@ -17,10 +17,12 @@ class CustomStatusBanner extends ConsumerWidget {
       error: (_, _) => false,
     );
 
-    final backgroundColor =
-        isOnline ? AppColors.onlineBannerBg : AppColors.offlineBannerBg;
-    final accentColor =
-        isOnline ? AppColors.onlineStatus : AppColors.offlineStatus;
+    final backgroundColor = isOnline
+        ? AppColors.onlineBannerBg
+        : AppColors.offlineBannerBg;
+    final accentColor = isOnline
+        ? AppColors.onlineStatus
+        : AppColors.offlineStatus;
     final icon = isOnline ? Icons.sync_rounded : Icons.wifi_off_rounded;
     final label = isOnline
         ? 'Online - Rampart Sync Active'
@@ -34,9 +36,7 @@ class CustomStatusBanner extends ConsumerWidget {
       decoration: BoxDecoration(
         color: backgroundColor,
         border: Border(
-          bottom: BorderSide(
-            color: accentColor.withValues(alpha: 0.25),
-          ),
+          bottom: BorderSide(color: accentColor.withValues(alpha: 0.25)),
         ),
       ),
       child: Row(
@@ -51,21 +51,17 @@ class CustomStatusBanner extends ConsumerWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Icon(
-            icon,
-            size: 16,
-            color: accentColor,
-          ),
+          Icon(icon, size: 16, color: accentColor),
           const SizedBox(width: 8),
           Flexible(
             child: Text(
               label,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: accentColor,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.2,
-                  ),
+                color: accentColor,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.2,
+              ),
             ),
           ),
         ],

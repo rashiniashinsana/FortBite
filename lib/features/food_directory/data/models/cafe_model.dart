@@ -81,10 +81,16 @@ class MenuItemModel {
       cafeId: (json['cafe_id'] ?? json['cafeId'] as num?)?.toInt() ?? 0,
       name: (json['name'] as String?) ?? '',
       description: (json['description'] as String?) ?? '',
-      priceLkr: ((json['price_lkr'] ?? json['priceLkr']) as num?)?.toDouble() ?? 0.0,
+      priceLkr:
+          ((json['price_lkr'] ?? json['priceLkr']) as num?)?.toDouble() ?? 0.0,
       category: (json['category'] as String?) ?? 'coffee',
       imageUrl: (json['image_url'] ?? json['imageUrl']) as String?,
-      isAvailable: _readBool(json, 'is_available', 'isAvailable', fallback: true),
+      isAvailable: _readBool(
+        json,
+        'is_available',
+        'isAvailable',
+        fallback: true,
+      ),
       dietaryBadges: badgesRaw is Map<String, dynamic>
           ? DietaryBadgesModel.fromJson(badgesRaw)
           : DietaryBadgesModel.fromJson(json),
@@ -184,16 +190,19 @@ class CafeModel {
       imageUrl: ((json['image_url'] ?? json['imageUrl']) as String?) ?? '',
       hasWifi: _readBool(json, 'has_wifi', 'hasWifi'),
       hasAc: _readBool(json, 'has_ac', 'hasAc'),
-      hasOutdoorSeating:
-          _readBool(json, 'has_outdoor_seating', 'hasOutdoorSeating'),
+      hasOutdoorSeating: _readBool(
+        json,
+        'has_outdoor_seating',
+        'hasOutdoorSeating',
+      ),
       dietaryBadges: badgesRaw is Map<String, dynamic>
           ? DietaryBadgesModel.fromJson(badgesRaw)
           : DietaryBadgesModel.fromJson(json),
       menuItems: itemsRaw is List
           ? itemsRaw
-              .whereType<Map<String, dynamic>>()
-              .map(MenuItemModel.fromJson)
-              .toList()
+                .whereType<Map<String, dynamic>>()
+                .map(MenuItemModel.fromJson)
+                .toList()
           : const [],
     );
   }

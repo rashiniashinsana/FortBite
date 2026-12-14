@@ -106,9 +106,9 @@ class CafeHiveModel extends HiveObject {
     final decoded = jsonDecode(menuItemsJson);
     final items = decoded is List
         ? decoded
-            .whereType<Map<String, dynamic>>()
-            .map((raw) => MenuItemModel.fromJson(raw).toEntity())
-            .toList()
+              .whereType<Map<String, dynamic>>()
+              .map((raw) => MenuItemModel.fromJson(raw).toEntity())
+              .toList()
         : const <MenuItem>[];
 
     return Cafe(

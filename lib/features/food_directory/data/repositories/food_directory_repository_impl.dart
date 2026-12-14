@@ -25,14 +25,11 @@ class FoodDirectoryRepositoryImpl implements FoodDirectoryRepository {
     if (await networkInfo.isConnected) {
       try {
         final remoteCafes = await remoteDataSource.getCafes();
-        final hiveModels =
-            remoteCafes.map(CafeHiveModel.fromModel).toList();
+        final hiveModels = remoteCafes.map(CafeHiveModel.fromModel).toList();
         await localDataSource.cacheCafes(hiveModels);
         return Right(remoteCafes.map((model) => model.toEntity()).toList());
       } on ServerException catch (e) {
-        return _fallbackToLocalCache(
-          ServerFailure(e.message, e.statusCode),
-        );
+        return _fallbackToLocalCache(ServerFailure(e.message, e.statusCode));
       } on NetworkException catch (e) {
         return _fallbackToLocalCache(NetworkFailure(e.message));
       } on CacheException catch (e) {
@@ -71,7 +68,8 @@ class FoodDirectoryRepositoryImpl implements FoodDirectoryRepository {
     return cafesResult.map((cafes) {
       final normalizedQuery = query?.trim().toLowerCase() ?? '';
       return cafes.where((cafe) {
-        final matchesQuery = normalizedQuery.isEmpty ||
+        final matchesQuery =
+            normalizedQuery.isEmpty ||
             cafe.name.toLowerCase().contains(normalizedQuery) ||
             cafe.description.toLowerCase().contains(normalizedQuery) ||
             cafe.address.toLowerCase().contains(normalizedQuery);

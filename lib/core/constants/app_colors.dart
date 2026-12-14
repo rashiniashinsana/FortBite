@@ -7,6 +7,7 @@ abstract final class AppColors {
   static const Color terracotta = Color(0xFFC05A46);
   static const Color parchmentBackground = Color(0xFFFAF6F0);
   static const Color creamSurface = Color(0xFFFFFDF9);
+  static const Color warmCardSurface = Color(0xFFF4ECE1);
   static const Color warmSandBorder = Color(0xFFE6DDD0);
   static const Color charcoalInk = Color(0xFF2B2118);
   static const Color mutedUmber = Color(0xFF6E5D4F);

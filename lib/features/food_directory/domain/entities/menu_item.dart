@@ -25,12 +25,7 @@ class DietaryBadges {
   int get hashCode => Object.hash(isVegan, isVegetarian, isHalal, isGlutenFree);
 }
 
-enum MenuItemCategory {
-  coffee,
-  food,
-  pastry,
-  beverage,
-}
+enum MenuItemCategory { coffee, food, pastry, beverage }
 
 class MenuItem {
   const MenuItem({
@@ -70,12 +65,12 @@ class MenuItem {
 
   @override
   int get hashCode => Object.hash(
-        id,
-        cafeId,
-        name,
-        priceLkr,
-        category,
-        isAvailable,
-        dietaryBadges,
-      );
+    id,
+    cafeId,
+    name,
+    priceLkr,
+    category,
+    isAvailable,
+    dietaryBadges,
+  );
 }

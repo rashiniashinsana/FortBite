@@ -22,17 +22,16 @@ class BrewGuideScreen extends StatelessWidget {
             Text(
               'Artisan Brew Guide',
               style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    color: AppColors.espressoDark,
-                    fontWeight: FontWeight.bold,
-                  ),
+                color: AppColors.espressoDark,
+                fontWeight: FontWeight.bold,
+              ),
             ),
             const SizedBox(height: 8),
             Text(
               'Step-by-step Ceylon single-origin brew timers and grind ratios available offline.',
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: AppColors.mutedUmber,
-                  ),
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: AppColors.mutedUmber),
             ),
           ],
         ),

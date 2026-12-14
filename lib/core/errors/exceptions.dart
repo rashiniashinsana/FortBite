@@ -1,4 +1,3 @@
-/// Base exception for data-layer errors before mapping to domain [Failure]s.
 abstract class AppException implements Exception {
   const AppException(this.message, {this.statusCode});
 
@@ -6,7 +5,8 @@ abstract class AppException implements Exception {
   final int? statusCode;
 
   @override
-  String toString() => '$runtimeType(message: $message, statusCode: $statusCode)';
+  String toString() =>
+      '$runtimeType(message: $message, statusCode: $statusCode)';
 }
 
 class ServerException extends AppException {
@@ -23,7 +23,5 @@ class CacheException extends AppException {
 }
 
 class NetworkException extends AppException {
-  const NetworkException([
-    super.message = 'No internet connection available.',
-  ]);
+  const NetworkException([super.message = 'No internet connection available.']);
 }

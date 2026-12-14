@@ -77,7 +77,8 @@ class FoodRemoteDataSourceImpl implements FoodRemoteDataSource {
       case DioExceptionType.badResponse:
         final statusCode = e.response?.statusCode;
         final data = e.response?.data;
-        final message = data is Map<String, dynamic> && data['message'] is String
+        final message =
+            data is Map<String, dynamic> && data['message'] is String
             ? data['message'] as String
             : 'Server returned status $statusCode.';
         return ServerException(message, statusCode);

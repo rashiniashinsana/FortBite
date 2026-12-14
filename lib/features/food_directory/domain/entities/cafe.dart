@@ -46,14 +46,14 @@ class Cafe {
 
   @override
   int get hashCode => Object.hash(
-        id,
-        name,
-        address,
-        latitude,
-        longitude,
-        hasWifi,
-        hasAc,
-        hasOutdoorSeating,
-        dietaryBadges,
-      );
+    id,
+    name,
+    address,
+    latitude,
+    longitude,
+    hasWifi,
+    hasAc,
+    hasOutdoorSeating,
+    dietaryBadges,
+  );
 }

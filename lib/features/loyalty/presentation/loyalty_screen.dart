@@ -22,17 +22,16 @@ class LoyaltyScreen extends StatelessWidget {
             Text(
               'FortBite Passport',
               style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    color: AppColors.espressoDark,
-                    fontWeight: FontWeight.bold,
-                  ),
+                color: AppColors.espressoDark,
+                fontWeight: FontWeight.bold,
+              ),
             ),
             const SizedBox(height: 8),
             Text(
               'Collect digital stamps across participating Galle Fort roasters and bakeries.',
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: AppColors.mutedUmber,
-                  ),
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: AppColors.mutedUmber),
             ),
           ],
         ),
