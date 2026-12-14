@@ -6,10 +6,12 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'core/constants/app_colors.dart';
 import 'core/storage/hive_boxes.dart';
 import 'core/widgets/custom_status_banner.dart';
-import 'features/brew_guide/presentation/brew_guide_screen.dart';
+import 'features/auth/presentation/screens/login_screen.dart';
+import 'features/brew_guide/presentation/screens/brew_guide_screen.dart';
 import 'features/food_directory/presentation/screens/cafe_directory_screen.dart';
-import 'features/loyalty/presentation/loyalty_screen.dart';
+import 'features/loyalty/presentation/screens/loyalty_passport_screen.dart';
 import 'features/orders/presentation/screens/order_history_screen.dart';
+import 'features/vendor_admin/presentation/screens/vendor_dashboard_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -62,7 +64,7 @@ class FortBiteApp extends StatelessWidget {
           final isSelected = states.contains(WidgetState.selected);
           return TextStyle(
             fontFamily: loraFontFamily,
-            fontSize: 12,
+            fontSize: 11,
             fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
             color: isSelected
                 ? AppColors.primaryEspresso
@@ -114,7 +116,13 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
     Column(
       children: [
         CustomStatusBanner(),
-        Expanded(child: LoyaltyScreen()),
+        Expanded(child: LoyaltyPassportScreen()),
+      ],
+    ),
+    Column(
+      children: [
+        CustomStatusBanner(),
+        Expanded(child: VendorDashboardScreen()),
       ],
     ),
   ];
@@ -122,10 +130,24 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('FortBite • Galle Fort')),
+      appBar: AppBar(
+        title: const Text('FortBite • Galle Fort'),
+        actions: [
+          IconButton(
+            tooltip: 'Account & Role',
+            icon: const Icon(Icons.account_circle_outlined),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
+              );
+            },
+          ),
+        ],
+      ),
       body: IndexedStack(index: _selectedIndex, children: _pages),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         onDestinationSelected: (index) {
           setState(() {
             _selectedIndex = index;
@@ -138,9 +160,9 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
             label: 'Directory',
           ),
           NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long_rounded),
-            label: 'Orders',
+            icon: Icon(Icons.qr_code_2_outlined),
+            selectedIcon: Icon(Icons.qr_code_2_rounded),
+            label: 'Orders/QR',
           ),
           NavigationDestination(
             icon: Icon(Icons.coffee_outlined),
@@ -150,7 +172,12 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
           NavigationDestination(
             icon: Icon(Icons.loyalty_outlined),
             selectedIcon: Icon(Icons.loyalty_rounded),
-            label: 'Passport',
+            label: 'Fort Passport',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.admin_panel_settings_outlined),
+            selectedIcon: Icon(Icons.admin_panel_settings_rounded),
+            label: 'Vendor Portal',
           ),
         ],
       ),
