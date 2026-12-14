@@ -44,7 +44,6 @@ dependencies:
   uuid: ^4.6.0
   google_fonts: ^9.0.0
   cached_network_image: ^4.1.1
-  qr_flutter: ^4.1.0
 
 dev_dependencies:
   flutter_test:

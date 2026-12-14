@@ -12,7 +12,7 @@ import '../../domain/repositories/food_directory_repository.dart';
 import '../../domain/usecases/get_cafes_usecase.dart';
 
 final dioProvider = Provider<Dio>((ref) {
-  final rootUrl = ApiEndpoints.baseUrl.replaceFirst(RegExp(r'/v1$'), '');
+  final rootUrl = ApiEndpoints.baseUrl.replaceFirst(RegExp(r'/api/v1$'), '');
   return Dio(
     BaseOptions(
       baseUrl: rootUrl,

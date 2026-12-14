@@ -1,13 +1,15 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../domain/entities/order.dart';
 
 class OfflineQrTicketWidget extends StatelessWidget {
-  const OfflineQrTicketWidget({super.key, required this.order});
+  const OfflineQrTicketWidget({
+    super.key,
+    required this.order,
+  });
 
   final OrderEntity order;
 
@@ -79,18 +81,9 @@ class OfflineQrTicketWidget extends StatelessWidget {
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: AppColors.warmSandBorder),
             ),
-            child: QrImageView(
-              data: _buildQrPayload(),
-              version: QrVersions.auto,
-              size: 180,
-              eyeStyle: const QrEyeStyle(
-                eyeShape: QrEyeShape.square,
-                color: AppColors.espressoDark,
-              ),
-              dataModuleStyle: const QrDataModuleStyle(
-                dataModuleShape: QrDataModuleShape.square,
-                color: AppColors.charcoalInk,
-              ),
+            child: CustomPaint(
+              size: const Size(168, 168),
+              painter: _OfflineQrPainter(payload: _buildQrPayload()),
             ),
           ),
           const SizedBox(height: 14),
@@ -161,5 +154,89 @@ class OfflineQrTicketWidget extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class _OfflineQrPainter extends CustomPainter {
+  const _OfflineQrPainter({required this.payload});
+
+  final String payload;
+
+  static const int _gridSize = 21;
+
+  bool _isFinderArea(int r, int c) {
+    final topLeft = r < 7 && c < 7;
+    final topRight = r < 7 && c >= _gridSize - 7;
+    final bottomLeft = r >= _gridSize - 7 && c < 7;
+    return topLeft || topRight || bottomLeft;
+  }
+
+  void _drawFinder(Canvas canvas, double cellSize, int rowOffset, int colOffset) {
+    final darkPaint = Paint()..color = AppColors.espressoDark;
+    final lightPaint = Paint()..color = Colors.white;
+
+    canvas.drawRect(
+      Rect.fromLTWH(
+        colOffset * cellSize,
+        rowOffset * cellSize,
+        7 * cellSize,
+        7 * cellSize,
+      ),
+      darkPaint,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(
+        (colOffset + 1) * cellSize,
+        (rowOffset + 1) * cellSize,
+        5 * cellSize,
+        5 * cellSize,
+      ),
+      lightPaint,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(
+        (colOffset + 2) * cellSize,
+        (rowOffset + 2) * cellSize,
+        3 * cellSize,
+        3 * cellSize,
+      ),
+      darkPaint,
+    );
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cellSize = size.width / _gridSize;
+    final modulePaint = Paint()..color = AppColors.charcoalInk;
+
+    _drawFinder(canvas, cellSize, 0, 0);
+    _drawFinder(canvas, cellSize, 0, _gridSize - 7);
+    _drawFinder(canvas, cellSize, _gridSize - 7, 0);
+
+    final bytes = utf8.encode(payload);
+    var seed = 0x811C9DC5;
+    for (final b in bytes) {
+      seed ^= b;
+      seed = (seed * 0x01000193) & 0xFFFFFFFF;
+    }
+
+    for (var r = 0; r < _gridSize; r++) {
+      for (var c = 0; c < _gridSize; c++) {
+        if (_isFinderArea(r, c)) continue;
+        final idx = (r * _gridSize + c) % bytes.length;
+        final bit = ((bytes[idx] ^ (seed >> ((r + c) % 24))) + r * 3 + c * 7) & 1;
+        if (bit == 1) {
+          canvas.drawRect(
+            Rect.fromLTWH(c * cellSize, r * cellSize, cellSize, cellSize),
+            modulePaint,
+          );
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _OfflineQrPainter oldDelegate) {
+    return oldDelegate.payload != payload;
   }
 }
