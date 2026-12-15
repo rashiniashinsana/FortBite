@@ -6,7 +6,9 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'core/constants/app_colors.dart';
 import 'core/storage/hive_boxes.dart';
 import 'core/widgets/custom_status_banner.dart';
+import 'features/auth/presentation/providers/auth_provider.dart';
 import 'features/auth/presentation/screens/login_screen.dart';
+import 'features/auth/presentation/screens/splash_screen.dart';
 import 'features/brew_guide/presentation/screens/brew_guide_screen.dart';
 import 'features/food_directory/presentation/screens/cafe_directory_screen.dart';
 import 'features/loyalty/presentation/screens/loyalty_passport_screen.dart';
@@ -84,19 +86,19 @@ class FortBiteApp extends StatelessWidget {
           displayColor: AppColors.espressoDark,
         ),
       ),
-      home: const MainLayoutScreen(),
+      home: const SplashScreen(),
     );
   }
 }
 
-class MainLayoutScreen extends StatefulWidget {
+class MainLayoutScreen extends ConsumerStatefulWidget {
   const MainLayoutScreen({super.key});
 
   @override
-  State<MainLayoutScreen> createState() => _MainLayoutScreenState();
+  ConsumerState<MainLayoutScreen> createState() => _MainLayoutScreenState();
 }
 
-class _MainLayoutScreenState extends State<MainLayoutScreen> {
+class _MainLayoutScreenState extends ConsumerState<MainLayoutScreen> {
   int _selectedIndex = 0;
 
   static const List<Widget> _pages = <Widget>[
@@ -127,6 +129,15 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
     ),
   ];
 
+  Future<void> _handleLogout() async {
+    await ref.read(authProvider.notifier).logout();
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
+      (_) => false,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -134,13 +145,9 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
         title: const Text('FortBite • Galle Fort'),
         actions: [
           IconButton(
-            tooltip: 'Account & Role',
-            icon: const Icon(Icons.account_circle_outlined),
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
-              );
-            },
+            tooltip: 'Logout',
+            icon: const Icon(Icons.logout_rounded),
+            onPressed: _handleLogout,
           ),
         ],
       ),

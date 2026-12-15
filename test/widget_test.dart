@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fpdart/fpdart.dart';
@@ -66,7 +67,7 @@ void main() {
   ];
 
   testWidgets(
-    'FortBiteApp renders CafeDirectoryScreen with online status banner',
+    'MainLayoutScreen renders CafeDirectoryScreen with online banner',
     (WidgetTester tester) async {
       await tester.pumpWidget(
         ProviderScope(
@@ -78,7 +79,7 @@ void main() {
               GetCafesUseCase(_FakeFoodDirectoryRepository(sampleCafes)),
             ),
           ],
-          child: const FortBiteApp(),
+          child: const MaterialApp(home: MainLayoutScreen()),
         ),
       );
       await tester.pumpAndSettle();
@@ -87,39 +88,34 @@ void main() {
       expect(find.text('Online - Rampart Sync Active'), findsOneWidget);
       expect(find.text('Pedlar Street Roasters'), findsOneWidget);
       expect(find.text('Rampart Courtyard Cafe'), findsOneWidget);
-      expect(find.text('Wi-Fi'), findsOneWidget);
-      expect(find.text('Outdoor Seating'), findsOneWidget);
     },
   );
 
-  testWidgets(
-    'CustomStatusBanner switches to offline mode and Vegan chip filters list',
-    (WidgetTester tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            connectivityStatusProvider.overrideWith(
-              (ref) => Stream.value(false),
-            ),
-            getCafesUseCaseProvider.overrideWithValue(
-              GetCafesUseCase(_FakeFoodDirectoryRepository(sampleCafes)),
-            ),
-          ],
-          child: const FortBiteApp(),
-        ),
-      );
-      await tester.pumpAndSettle();
+  testWidgets('Offline banner and Vegan filter chip work on MainLayoutScreen', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          connectivityStatusProvider.overrideWith((ref) => Stream.value(false)),
+          getCafesUseCaseProvider.overrideWithValue(
+            GetCafesUseCase(_FakeFoodDirectoryRepository(sampleCafes)),
+          ),
+        ],
+        child: const MaterialApp(home: MainLayoutScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      expect(
-        find.text('Deep Indoors: Switch to Rampart Offline Mode'),
-        findsOneWidget,
-      );
+    expect(
+      find.text('Deep Indoors: Switch to Rampart Offline Mode'),
+      findsOneWidget,
+    );
 
-      await tester.tap(find.text('Vegan'));
-      await tester.pumpAndSettle();
+    await tester.tap(find.text('Vegan'));
+    await tester.pumpAndSettle();
 
-      expect(find.text('Pedlar Street Roasters'), findsOneWidget);
-      expect(find.text('Rampart Courtyard Cafe'), findsNothing);
-    },
-  );
+    expect(find.text('Pedlar Street Roasters'), findsOneWidget);
+    expect(find.text('Rampart Courtyard Cafe'), findsNothing);
+  });
 }

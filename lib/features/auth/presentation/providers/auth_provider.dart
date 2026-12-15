@@ -1,41 +1,66 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/network/network_info.dart';
 import '../../../../core/storage/hive_boxes.dart';
-import '../../../food_directory/presentation/providers/food_directory_provider.dart';
+import '../../data/datasources/auth_local_datasource.dart';
 import '../../data/datasources/auth_remote_datasource.dart';
 import '../../data/repositories/auth_repository_impl.dart';
-import '../../domain/entities/auth_user.dart';
+import '../../domain/entities/user_entity.dart';
 import '../../domain/repositories/auth_repository.dart';
+import '../../domain/usecases/login_usecase.dart';
+import '../../domain/usecases/register_usecase.dart';
 
-final authRemoteDatasourceProvider = Provider<AuthRemoteDataSource>((ref) {
-  return AuthRemoteDataSourceImpl(ref.watch(dioProvider));
+final authDioProvider = Provider<Dio>((ref) {
+  return Dio(
+    BaseOptions(
+      baseUrl: ApiEndpoints.baseUrl,
+      connectTimeout: const Duration(seconds: 10),
+      receiveTimeout: const Duration(seconds: 10),
+    ),
+  );
+});
+
+final authRemoteDatasourceProvider = Provider<AuthRemoteDatasource>((ref) {
+  return AuthRemoteDatasourceImpl(ref.watch(authDioProvider));
+});
+
+final authLocalDatasourceProvider = Provider<AuthLocalDatasource>((ref) {
+  return AuthLocalDatasourceImpl(HiveBoxes.userPreferences);
 });
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   return AuthRepositoryImpl(
-    remoteDataSource: ref.watch(authRemoteDatasourceProvider),
+    remoteDatasource: ref.watch(authRemoteDatasourceProvider),
+    localDatasource: ref.watch(authLocalDatasourceProvider),
     networkInfo: ref.watch(networkInfoProvider),
-    prefsBox: HiveBoxes.userPreferences,
   );
 });
 
-class AuthNotifier extends AsyncNotifier<AuthUser?> {
+final loginUseCaseProvider = Provider<LoginUseCase>((ref) {
+  return LoginUseCase(ref.watch(authRepositoryProvider));
+});
+
+final registerUseCaseProvider = Provider<RegisterUseCase>((ref) {
+  return RegisterUseCase(ref.watch(authRepositoryProvider));
+});
+
+class AuthNotifier extends AsyncNotifier<UserEntity?> {
   @override
-  Future<AuthUser?> build() async {
-    final result = await ref.read(authRepositoryProvider).getCurrentUser();
+  Future<UserEntity?> build() async {
+    final result = await ref.read(authRepositoryProvider).getSavedUser();
     return result.fold((_) => null, (user) => user);
   }
 
   Future<String?> login({
     required String email,
     required String password,
-    required UserRole role,
   }) async {
     state = const AsyncLoading();
     final result = await ref
-        .read(authRepositoryProvider)
-        .login(email: email, password: password, role: role);
+        .read(loginUseCaseProvider)
+        .call(email: email, password: password);
     return result.fold(
       (failure) {
         state = AsyncError(failure, StackTrace.current);
@@ -56,8 +81,8 @@ class AuthNotifier extends AsyncNotifier<AuthUser?> {
   }) async {
     state = const AsyncLoading();
     final result = await ref
-        .read(authRepositoryProvider)
-        .register(name: name, email: email, password: password, role: role);
+        .read(registerUseCaseProvider)
+        .call(name: name, email: email, password: password, role: role);
     return result.fold(
       (failure) {
         state = AsyncError(failure, StackTrace.current);
@@ -70,12 +95,24 @@ class AuthNotifier extends AsyncNotifier<AuthUser?> {
     );
   }
 
+  void continueAsGuest() {
+    state = const AsyncData(
+      UserEntity(
+        id: 'guest_offline',
+        name: 'Galle Fort Guest',
+        email: 'guest@fortbite.lk',
+        role: UserRole.customer,
+        isGuest: true,
+      ),
+    );
+  }
+
   Future<void> logout() async {
     await ref.read(authRepositoryProvider).logout();
     state = const AsyncData(null);
   }
 }
 
-final authProvider = AsyncNotifierProvider<AuthNotifier, AuthUser?>(
+final authProvider = AsyncNotifierProvider<AuthNotifier, UserEntity?>(
   AuthNotifier.new,
 );

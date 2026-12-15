@@ -1,16 +1,13 @@
 import 'package:dio/dio.dart';
 
+import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/errors/exceptions.dart';
-import '../../domain/entities/auth_user.dart';
+import '../../domain/entities/user_entity.dart';
 
-abstract class AuthRemoteDataSource {
-  Future<AuthUser> login({
-    required String email,
-    required String password,
-    required UserRole role,
-  });
+abstract class AuthRemoteDatasource {
+  Future<UserEntity> login({required String email, required String password});
 
-  Future<AuthUser> register({
+  Future<UserEntity> register({
     required String name,
     required String email,
     required String password,
@@ -18,27 +15,26 @@ abstract class AuthRemoteDataSource {
   });
 }
 
-class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
-  const AuthRemoteDataSourceImpl(this._dio);
+class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
+  const AuthRemoteDatasourceImpl(this._dio);
 
   final Dio _dio;
 
   @override
-  Future<AuthUser> login({
+  Future<UserEntity> login({
     required String email,
     required String password,
-    required UserRole role,
   }) async {
     try {
       final response = await _dio.post<dynamic>(
-        '/api/v1/auth/login',
-        data: {'email': email, 'password': password, 'role': role.apiValue},
+        ApiEndpoints.authLogin,
+        data: {'email': email, 'password': password},
       );
       return _parseAuthResponse(
         response.data,
         fallbackEmail: email,
         fallbackName: email.split('@').first,
-        fallbackRole: role,
+        fallbackRole: UserRole.customer,
       );
     } on DioException catch (e) {
       throw _mapDioException(e);
@@ -49,7 +45,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   }
 
   @override
-  Future<AuthUser> register({
+  Future<UserEntity> register({
     required String name,
     required String email,
     required String password,
@@ -57,7 +53,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   }) async {
     try {
       final response = await _dio.post<dynamic>(
-        '/api/v1/auth/register',
+        ApiEndpoints.authRegister,
         data: {
           'name': name,
           'email': email,
@@ -79,51 +75,60 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
     }
   }
 
-  AuthUser _parseAuthResponse(
-    dynamic data, {
+  UserEntity _parseAuthResponse(
+    dynamic raw, {
     required String fallbackEmail,
     required String fallbackName,
     required UserRole fallbackRole,
   }) {
-    final map = data is Map<String, dynamic> ? data : const <String, dynamic>{};
-    final userMap = map['user'] is Map<String, dynamic>
-        ? map['user'] as Map<String, dynamic>
-        : map;
-    final rawRole = (userMap['role'] as String?) ?? fallbackRole.apiValue;
-    final parsedRole = rawRole == UserRole.vendorAdmin.apiValue
-        ? UserRole.vendorAdmin
-        : UserRole.customer;
+    final root = raw is Map<String, dynamic> ? raw : const <String, dynamic>{};
+    final payload = root['data'] is Map<String, dynamic>
+        ? root['data'] as Map<String, dynamic>
+        : root;
 
-    return AuthUser(
+    final userMap = payload['user'] is Map<String, dynamic>
+        ? payload['user'] as Map<String, dynamic>
+        : payload;
+
+    final token = (payload['token'] ?? root['token']) as String?;
+
+    return UserEntity(
       id: (userMap['id'] ?? '').toString(),
-      email: (userMap['email'] as String?) ?? fallbackEmail,
       name: (userMap['name'] as String?) ?? fallbackName,
-      role: parsedRole,
-      token: map['token'] as String?,
+      email: (userMap['email'] as String?) ?? fallbackEmail,
+      role: UserRoleX.fromApi(
+        (userMap['role'] as String?) ?? fallbackRole.apiValue,
+      ),
+      token: token,
     );
   }
 
-  AppException _mapDioException(DioException e) {
+  ServerException _mapDioException(DioException e) {
     switch (e.type) {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
+        return const ServerException(
+          'Request timed out. Make sure the FortBite server is running.',
+        );
       case DioExceptionType.connectionError:
-        return NetworkException(e.message ?? 'Network connection error.');
+        return const ServerException(
+          'Unable to reach FortBite server at 10.0.2.2:3000.',
+        );
       case DioExceptionType.badResponse:
         final statusCode = e.response?.statusCode;
         final data = e.response?.data;
         final message =
             data is Map<String, dynamic> && data['message'] is String
             ? data['message'] as String
-            : 'Authentication failed (status $statusCode).';
+            : 'Authentication failed (HTTP $statusCode).';
         return ServerException(message, statusCode);
       case DioExceptionType.cancel:
       case DioExceptionType.badCertificate:
       case DioExceptionType.transformTimeout:
       case DioExceptionType.unknown:
         return ServerException(
-          e.message ?? 'Unexpected authentication failure.',
+          e.message ?? 'Unexpected network error during authentication.',
         );
     }
   }
