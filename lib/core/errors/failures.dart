@@ -39,3 +39,13 @@ final class NetworkFailure extends Failure {
     super.message = 'Deep Indoors: No active internet connection.',
   ]);
 }
+
+final class AuthFailure extends Failure {
+  const AuthFailure([
+    super.message = 'Sign in to a FortBite account to continue.',
+  ]);
+}
+
+final class ConflictFailure extends Failure {
+  const ConflictFailure(super.message) : super(statusCode: 409);
+}

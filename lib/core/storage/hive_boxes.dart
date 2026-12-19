@@ -8,6 +8,10 @@ abstract final class HiveBoxes {
   static const String pendingOrdersBox = 'pending_orders_box';
   static const String userPreferencesBox = 'user_preferences_box';
 
+  static const String authTokenKey = 'auth_user_token';
+  static const String apiBaseUrlKey = 'api_base_url_override';
+  static const String vendorMenuCacheKey = 'vendor_menu_cache';
+
   static Future<void> initBoxes() async {
     if (!Hive.isAdapterRegistered(1)) {
       Hive.registerAdapter(CafeHiveModelAdapter());

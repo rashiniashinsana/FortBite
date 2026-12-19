@@ -25,3 +25,16 @@ class CacheException extends AppException {
 class NetworkException extends AppException {
   const NetworkException([super.message = 'No internet connection available.']);
 }
+
+class UnauthorizedException extends AppException {
+  const UnauthorizedException([
+    super.message = 'Your session has expired. Please sign in again.',
+  ]) : super(statusCode: 401);
+}
+
+class ConflictException extends AppException {
+  const ConflictException(super.message, {this.serverData})
+    : super(statusCode: 409);
+
+  final Map<String, dynamic>? serverData;
+}
