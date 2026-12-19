@@ -1,89 +1,48 @@
 import '../../domain/entities/vendor_menu_item.dart';
 
 class VendorMenuItemModel {
-  const VendorMenuItemModel({
-    required this.id,
-    required this.name,
-    required this.description,
-    required this.priceLkr,
-    this.category = 'coffee',
-    this.isInStock = true,
-    this.isVegan = false,
-    this.isHalal = false,
-    this.isOrganic = false,
-    this.isPlasticFree = false,
-  });
+  const VendorMenuItemModel(this.entity);
 
-  final int id;
-  final String name;
-  final String description;
-  final double priceLkr;
-  final String category;
-  final bool isInStock;
-  final bool isVegan;
-  final bool isHalal;
-  final bool isOrganic;
-  final bool isPlasticFree;
+  final VendorMenuItem entity;
+
+  static bool _flag(Map<String, dynamic> json, String key, {bool fallback = false}) {
+    final value = json[key];
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    return fallback;
+  }
 
   factory VendorMenuItemModel.fromJson(Map<String, dynamic> json) {
     return VendorMenuItemModel(
-      id: (json['id'] as num?)?.toInt() ?? 0,
-      name: (json['name'] as String?) ?? '',
-      description: (json['description'] as String?) ?? '',
-      priceLkr:
-          ((json['price_lkr'] ?? json['priceLkr']) as num?)?.toDouble() ?? 0.0,
-      category: (json['category'] as String?) ?? 'coffee',
-      isInStock: (json['is_in_stock'] ?? json['isInStock']) as bool? ?? true,
-      isVegan: (json['is_vegan'] ?? json['isVegan']) as bool? ?? false,
-      isHalal: (json['is_halal'] ?? json['isHalal']) as bool? ?? false,
-      isOrganic: (json['is_organic'] ?? json['isOrganic']) as bool? ?? false,
-      isPlasticFree:
-          (json['is_plastic_free'] ?? json['isPlasticFree']) as bool? ?? false,
+      VendorMenuItem(
+        id: (json['id'] as num?)?.toInt() ?? 0,
+        name: (json['name'] as String?) ?? '',
+        description: (json['description'] as String?) ?? '',
+        priceLkr: (json['price_lkr'] as num?)?.toDouble() ?? 0,
+        category: (json['category'] as String?) ?? 'coffee',
+        isInStock: _flag(json, 'is_in_stock', fallback: true),
+        isVegan: _flag(json, 'is_vegan'),
+        isVegetarian: _flag(json, 'is_vegetarian'),
+        isHalal: _flag(json, 'is_halal'),
+        isGlutenFree: _flag(json, 'is_gluten_free'),
+        isOrganic: _flag(json, 'is_organic'),
+        isPlasticFree: _flag(json, 'is_plastic_free'),
+      ),
     );
   }
 
-  factory VendorMenuItemModel.fromEntity(VendorMenuItem entity) {
-    return VendorMenuItemModel(
-      id: entity.id,
-      name: entity.name,
-      description: entity.description,
-      priceLkr: entity.priceLkr,
-      category: entity.category,
-      isInStock: entity.isInStock,
-      isVegan: entity.isVegan,
-      isHalal: entity.isHalal,
-      isOrganic: entity.isOrganic,
-      isPlasticFree: entity.isPlasticFree,
-    );
-  }
-
-  Map<String, dynamic> toJson() {
-    return {
-      'id': id,
-      'name': name,
-      'description': description,
-      'price_lkr': priceLkr,
-      'category': category,
-      'is_in_stock': isInStock,
-      'is_vegan': isVegan,
-      'is_halal': isHalal,
-      'is_organic': isOrganic,
-      'is_plastic_free': isPlasticFree,
-    };
-  }
-
-  VendorMenuItem toEntity() {
-    return VendorMenuItem(
-      id: id,
-      name: name,
-      description: description,
-      priceLkr: priceLkr,
-      category: category,
-      isInStock: isInStock,
-      isVegan: isVegan,
-      isHalal: isHalal,
-      isOrganic: isOrganic,
-      isPlasticFree: isPlasticFree,
-    );
-  }
+  Map<String, dynamic> toJson() => {
+    'id': entity.id,
+    'name': entity.name,
+    'description': entity.description,
+    'price_lkr': entity.priceLkr,
+    'category': entity.category,
+    'is_in_stock': entity.isInStock,
+    'is_vegan': entity.isVegan,
+    'is_vegetarian': entity.isVegetarian,
+    'is_halal': entity.isHalal,
+    'is_gluten_free': entity.isGlutenFree,
+    'is_organic': entity.isOrganic,
+    'is_plastic_free': entity.isPlasticFree,
+  };
 }

@@ -7,14 +7,16 @@ import '../models/order_hive_model.dart';
 abstract class OrderLocalDataSource {
   Future<void> saveOrder(OrderHiveModel order);
   Future<List<OrderHiveModel>> getOrdersByUser(String userId);
-  Future<List<OrderHiveModel>> getUnsyncedOrders();
+  Future<List<OrderHiveModel>> getUnsyncedOrders(String userId);
   Future<OrderHiveModel?> getOrderByUuid(String orderUuid);
-  Future<OrderHiveModel> updateOrderItems({
+  Future<OrderHiveModel> updateOrder({
     required String orderUuid,
     required List<OrderItemEntity> items,
+    String? tableNumber,
+    String? pickupNote,
   });
-  Future<void> markAsSynced(String orderUuid);
-  Future<void> cancelOrder(String orderUuid);
+  Future<void> deleteOrder(String orderUuid);
+  Future<int> reassignOrders({required String fromUserId, required String toUserId});
 }
 
 class OrderLocalDataSourceImpl implements OrderLocalDataSource {
@@ -22,114 +24,95 @@ class OrderLocalDataSourceImpl implements OrderLocalDataSource {
 
   final Box<dynamic> _ordersBox;
 
-  @override
-  Future<void> saveOrder(OrderHiveModel order) async {
+  Future<T> _guard<T>(String action, Future<T> Function() body) async {
     try {
-      await _ordersBox.put(order.orderUuid, order);
+      return await body();
+    } on CacheException {
+      rethrow;
     } catch (e) {
-      throw CacheException('Failed to save offline order: $e');
+      throw CacheException('Failed to $action: $e');
     }
   }
 
+  Iterable<OrderHiveModel> get _orders => _ordersBox.values.whereType<OrderHiveModel>();
+
   @override
-  Future<List<OrderHiveModel>> getOrdersByUser(String userId) async {
-    try {
-      final orders =
-          _ordersBox.values
-              .whereType<OrderHiveModel>()
-              .where((order) => order.userId == userId)
-              .toList()
-            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      return orders;
-    } catch (e) {
-      throw CacheException('Failed to read local orders: $e');
-    }
+  Future<void> saveOrder(OrderHiveModel order) =>
+      _guard('save offline order', () => _ordersBox.put(order.orderUuid, order));
+
+  @override
+  Future<List<OrderHiveModel>> getOrdersByUser(String userId) {
+    return _guard('read local orders', () async {
+      return _orders.where((o) => o.userId == userId).toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    });
   }
 
   @override
-  Future<List<OrderHiveModel>> getUnsyncedOrders() async {
-    try {
-      return _ordersBox.values
-          .whereType<OrderHiveModel>()
-          .where(
-            (order) =>
-                !order.isSynced && order.status != OrderStatus.cancelled.name,
-          )
-          .toList();
-    } catch (e) {
-      throw CacheException('Failed to fetch unsynced orders: $e');
-    }
+  Future<List<OrderHiveModel>> getUnsyncedOrders(String userId) {
+    return _guard('read queued orders', () async {
+      return _orders.where((o) => o.userId == userId && !o.isSynced).toList();
+    });
   }
 
   @override
-  Future<OrderHiveModel?> getOrderByUuid(String orderUuid) async {
-    try {
+  Future<OrderHiveModel?> getOrderByUuid(String orderUuid) {
+    return _guard('read order', () async {
       final value = _ordersBox.get(orderUuid);
       return value is OrderHiveModel ? value : null;
-    } catch (e) {
-      throw CacheException('Failed to read order $orderUuid: $e');
-    }
+    });
   }
 
   @override
-  Future<OrderHiveModel> updateOrderItems({
+  Future<OrderHiveModel> updateOrder({
     required String orderUuid,
     required List<OrderItemEntity> items,
-  }) async {
-    try {
+    String? tableNumber,
+    String? pickupNote,
+  }) {
+    return _guard('update order', () async {
       final existing = _ordersBox.get(orderUuid);
       if (existing is! OrderHiveModel) {
-        throw const CacheException('Order not found in local cache.');
+        throw const CacheException('Order not found on this device.');
       }
-      final updatedTotal = items.fold<double>(
-        0.0,
-        (sum, item) => sum + item.subtotal,
+      final entity = existing.toEntity();
+      final updated = OrderHiveModel.fromEntity(
+        OrderEntity(
+          orderUuid: entity.orderUuid,
+          userId: entity.userId,
+          cafeId: entity.cafeId,
+          cafeName: entity.cafeName,
+          items: items,
+          totalAmount: items.fold<double>(0, (sum, i) => sum + i.subtotal),
+          status: entity.status,
+          isSynced: false,
+          createdAt: entity.createdAt,
+          tableNumber: tableNumber,
+          pickupNote: pickupNote,
+        ),
       );
-      final updatedEntity = existing.toEntity().copyWith(
-        items: items,
-        totalAmount: updatedTotal,
-        isSynced: false,
-      );
-      final updatedModel = OrderHiveModel.fromEntity(updatedEntity);
-      await _ordersBox.put(orderUuid, updatedModel);
-      return updatedModel;
-    } catch (e) {
-      if (e is CacheException) rethrow;
-      throw CacheException('Failed to update order items: $e');
-    }
+      await _ordersBox.put(orderUuid, updated);
+      return updated;
+    });
   }
 
   @override
-  Future<void> markAsSynced(String orderUuid) async {
-    try {
-      final existing = _ordersBox.get(orderUuid);
-      if (existing is OrderHiveModel) {
-        final synced = OrderHiveModel.fromEntity(
-          existing.toEntity().copyWith(isSynced: true),
-        );
-        await _ordersBox.put(orderUuid, synced);
-      }
-    } catch (e) {
-      throw CacheException('Failed to mark order as synced: $e');
-    }
-  }
+  Future<void> deleteOrder(String orderUuid) =>
+      _guard('delete order', () => _ordersBox.delete(orderUuid));
 
   @override
-  Future<void> cancelOrder(String orderUuid) async {
-    try {
-      final existing = _ordersBox.get(orderUuid);
-      if (existing is! OrderHiveModel) return;
-
-      if (!existing.isSynced) {
-        await _ordersBox.delete(orderUuid);
-      } else {
-        final cancelled = OrderHiveModel.fromEntity(
-          existing.toEntity().copyWith(status: OrderStatus.cancelled),
+  Future<int> reassignOrders({required String fromUserId, required String toUserId}) {
+    return _guard('claim guest orders', () async {
+      final owned = _orders.where((o) => o.userId == fromUserId).toList();
+      for (final order in owned) {
+        await _ordersBox.put(
+          order.orderUuid,
+          OrderHiveModel.fromEntity(
+            order.toEntity().copyWith(userId: toUserId, isSynced: false),
+          ),
         );
-        await _ordersBox.put(orderUuid, cancelled);
       }
-    } catch (e) {
-      throw CacheException('Failed to cancel local order: $e');
-    }
+      return owned.length;
+    });
   }
 }

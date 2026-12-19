@@ -3,72 +3,37 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/errors/failures.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/validators.dart';
+import '../../../../core/widgets/fort_brand.dart';
+import '../../../../core/widgets/fort_feedback.dart';
 import '../../domain/entities/order.dart';
 import '../providers/cart_and_order_provider.dart';
-import '../widgets/offline_qr_ticket_widget.dart';
 import 'cart_screen.dart';
+import 'edit_order_screen.dart';
 
 class OrderHistoryScreen extends ConsumerWidget {
   const OrderHistoryScreen({super.key});
 
-  Future<void> _handleManualSync(BuildContext context, WidgetRef ref) async {
-    final (count, error) = await ref
-        .read(orderHistoryProvider.notifier)
-        .syncPendingOrders();
-    if (!context.mounted) return;
-
-    final message =
-        error ??
-        (count > 0
-            ? 'Synced $count queued order${count == 1 ? '' : 's'}.'
-            : 'All orders are already synced.');
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: error != null
-            ? AppColors.terracotta
-            : AppColors.onlineStatus,
-      ),
-    );
+  Future<void> _sync(BuildContext context, WidgetRef ref) async {
+    final (message, isError) = await ref.read(orderHistoryProvider.notifier).syncPendingOrders();
+    if (context.mounted) showFortSnackBar(context, message, isError: isError);
   }
 
-  Future<void> _handleCancel(
-    BuildContext context,
-    WidgetRef ref,
-    OrderEntity order,
-  ) async {
-    final error = await ref
-        .read(orderHistoryProvider.notifier)
-        .cancelOrder(order.orderUuid);
-    if (!context.mounted) return;
-    if (error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error), backgroundColor: AppColors.terracotta),
-      );
+  Future<void> _cancel(BuildContext context, WidgetRef ref, OrderEntity order) async {
+    final confirmed = await confirmFortAction(
+      context,
+      title: 'Cancel this order?',
+      message: '${order.cafeName} · ${formatLkr(order.totalAmount)}. '
+          'If you are offline the cancellation is queued and sent later.',
+      confirmLabel: 'Cancel order',
+      destructive: true,
+    );
+    if (!confirmed) return;
+    final error = await ref.read(orderHistoryProvider.notifier).cancelOrder(order.orderUuid);
+    if (context.mounted) {
+      showFortSnackBar(context, error ?? 'Order cancelled.', isError: error != null);
     }
-  }
-
-  void _showQrTicket(BuildContext context, OrderEntity order) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => Dialog(
-        backgroundColor: Colors.transparent,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              OfflineQrTicketWidget(order: order),
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text('Close'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   @override
@@ -79,136 +44,82 @@ class OrderHistoryScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
-          Navigator.of(
-            context,
-          ).push(MaterialPageRoute<void>(builder: (_) => const CartScreen()));
-        },
-        backgroundColor: AppColors.primaryEspresso,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.shopping_bag_outlined),
-        label: Text(
-          cart.totalItems > 0 ? 'Cart (${cart.totalItems})' : 'Open Cart',
-        ),
-      ),
+      floatingActionButton: cart.isEmpty
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const CartScreen()),
+              ),
+              icon: const Icon(Icons.shopping_bag_outlined),
+              label: Text('Cart (${cart.totalItems})'),
+            ),
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: Row(
               children: [
-                Expanded(
-                  child: Text(
-                    'Order History',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      color: AppColors.espressoDark,
-                      fontWeight: FontWeight.bold,
-                    ),
+                const Expanded(
+                  child: FortHeading(
+                    title: 'Your Orders',
+                    subtitle: 'Queued offline orders sync automatically',
                   ),
                 ),
-                FilledButton.tonalIcon(
-                  onPressed: isSyncing
-                      ? null
-                      : () => _handleManualSync(context, ref),
+                IconButton.filledTonal(
+                  tooltip: 'Sync queued orders',
+                  onPressed: isSyncing ? null : () => _sync(context, ref),
                   icon: isSyncing
                       ? const SizedBox(
-                          width: 16,
-                          height: 16,
+                          width: 18,
+                          height: 18,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.sync_rounded, size: 18),
-                  label: Text(isSyncing ? 'Syncing...' : 'Sync Queue'),
+                      : const Icon(Icons.sync_rounded),
                 ),
               ],
             ),
           ),
           Expanded(
             child: ordersAsync.when(
-              loading: () => const Center(
-                child: CircularProgressIndicator(
-                  color: AppColors.primaryEspresso,
-                ),
-              ),
-              error: (error, _) => Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.error_outline_rounded,
-                        size: 44,
-                        color: AppColors.terracotta,
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        error is Failure ? error.message : error.toString(),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 12),
-                      FilledButton(
-                        onPressed: () =>
-                            ref.read(orderHistoryProvider.notifier).refresh(),
-                        child: const Text('Retry'),
-                      ),
-                    ],
-                  ),
-                ),
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (error, _) => FortStateView(
+                icon: Icons.error_outline_rounded,
+                title: 'Orders unavailable',
+                message: error is Failure ? error.message : error.toString(),
+                actionLabel: 'Retry',
+                onAction: () => ref.read(orderHistoryProvider.notifier).refresh(),
+                isError: true,
               ),
               data: (orders) {
                 if (orders.isEmpty) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.receipt_long_rounded,
-                            size: 48,
-                            color: AppColors.mutedUmber,
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'No orders yet',
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(
-                                  color: AppColors.espressoDark,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Orders placed offline are saved to Hive and synced when connectivity returns.',
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.bodyMedium
-                                ?.copyWith(color: AppColors.mutedUmber),
-                          ),
-                        ],
-                      ),
-                    ),
+                  return const FortStateView(
+                    icon: Icons.receipt_long_rounded,
+                    title: 'No orders yet',
+                    message: 'Pick a cafe in Discover. Orders placed with no signal are '
+                        'saved on your phone and synced when you are back online.',
                   );
                 }
-
                 return RefreshIndicator(
-                  color: AppColors.primaryEspresso,
-                  onRefresh: () =>
-                      ref.read(orderHistoryProvider.notifier).refresh(),
+                  onRefresh: () => ref.read(orderHistoryProvider.notifier).refresh(),
                   child: ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 88),
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 96),
                     itemCount: orders.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 12),
                     itemBuilder: (context, index) {
                       final order = orders[index];
-                      return _OrderCard(
+                      final editable = order.status.isEditable;
+                      return OrderCard(
                         order: order,
-                        onShowQr: () => _showQrTicket(context, order),
-                        onCancel:
-                            order.status == OrderStatus.cancelled ||
-                                order.status == OrderStatus.completed
-                            ? null
-                            : () => _handleCancel(context, ref, order),
+                        onShowQr: () => showOrderTicket(context, order),
+                        onEdit: editable
+                            ? () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => EditOrderScreen(order: order),
+                                ),
+                              )
+                            : null,
+                        onCancel: editable ? () => _cancel(context, ref, order) : null,
                       );
                     },
                   ),
@@ -222,32 +133,38 @@ class OrderHistoryScreen extends ConsumerWidget {
   }
 }
 
-class _OrderCard extends StatelessWidget {
-  const _OrderCard({
+Color orderStatusColor(OrderStatus status) => switch (status) {
+  OrderStatus.pending => AppColors.goldText,
+  OrderStatus.preparing => AppColors.primaryEspresso,
+  OrderStatus.ready => AppColors.onlineStatus,
+  OrderStatus.completed => AppColors.mutedUmber,
+  OrderStatus.cancelled => AppColors.terracotta,
+};
+
+class OrderCard extends StatelessWidget {
+  const OrderCard({
+    super.key,
     required this.order,
-    required this.onShowQr,
+    this.onShowQr,
+    this.onEdit,
     this.onCancel,
+    this.footer,
   });
 
   final OrderEntity order;
-  final VoidCallback onShowQr;
+  final VoidCallback? onShowQr;
+  final VoidCallback? onEdit;
   final VoidCallback? onCancel;
+  final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final syncColor = order.isSynced
-        ? AppColors.onlineStatus
-        : const Color(0xFFD97706);
-    final syncLabel = order.isSynced ? 'Synced' : 'Queued Offline';
+    final created = order.createdAt.toLocal();
+    final time =
+        '${created.day}/${created.month} ${created.hour.toString().padLeft(2, '0')}:${created.minute.toString().padLeft(2, '0')}';
 
     return Card(
-      color: AppColors.warmCardSurface,
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.warmSandBorder),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -255,63 +172,75 @@ class _OrderCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Expanded(
-                  child: Text(
-                    order.cafeName,
-                    style: textTheme.titleMedium?.copyWith(
-                      color: AppColors.espressoDark,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: syncColor.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: syncColor.withValues(alpha: 0.4)),
-                  ),
-                  child: Text(
-                    syncLabel,
-                    style: textTheme.labelSmall?.copyWith(
-                      color: syncColor,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
+                Expanded(child: Text(order.cafeName, style: AppTheme.serif(fontSize: 19))),
+                StatusPill(label: order.status.label, color: orderStatusColor(order.status)),
               ],
             ),
             const SizedBox(height: 6),
             Text(
-              '${order.items.length} item${order.items.length == 1 ? '' : 's'} • LKR ${order.totalAmount.toStringAsFixed(0)} • ${order.status.name.toUpperCase()}',
-              style: textTheme.bodySmall?.copyWith(
-                color: AppColors.mutedUmber,
-                fontWeight: FontWeight.w600,
-              ),
+              order.items.map((i) => '${i.quantity}× ${i.name}').join(', '),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.bodyMedium,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             Row(
               children: [
-                OutlinedButton.icon(
-                  onPressed: onShowQr,
-                  icon: const Icon(Icons.qr_code_rounded, size: 18),
-                  label: const Text('QR Ticket'),
+                Text(
+                  formatLkr(order.totalAmount),
+                  style: textTheme.titleSmall?.copyWith(
+                    color: AppColors.primaryEspresso,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(width: 8),
-                if (onCancel != null)
-                  TextButton.icon(
-                    onPressed: onCancel,
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.terracotta,
-                    ),
-                    icon: const Icon(Icons.cancel_outlined, size: 18),
-                    label: const Text('Cancel'),
-                  ),
+                Text(
+                  '· ${order.tableNumber ?? 'Counter'} · $time',
+                  style: textTheme.bodySmall?.copyWith(color: AppColors.mutedUmber),
+                ),
+                const Spacer(),
+                order.isSynced
+                    ? const StatusPill(
+                        label: 'Synced',
+                        color: AppColors.onlineStatus,
+                        icon: Icons.cloud_done_outlined,
+                      )
+                    : const StatusPill(
+                        label: 'Queued',
+                        color: AppColors.queuedAmber,
+                        icon: Icons.cloud_upload_outlined,
+                      ),
               ],
             ),
+            if (footer != null) ...[const Divider(height: 22), footer!],
+            if (onShowQr != null || onEdit != null || onCancel != null) ...[
+              const Divider(height: 22),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  if (onShowQr != null)
+                    OutlinedButton.icon(
+                      onPressed: onShowQr,
+                      icon: const Icon(Icons.qr_code_rounded, size: 18),
+                      label: const Text('Counter pass'),
+                    ),
+                  if (onEdit != null)
+                    OutlinedButton.icon(
+                      onPressed: onEdit,
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: const Text('Edit'),
+                    ),
+                  if (onCancel != null)
+                    TextButton.icon(
+                      onPressed: onCancel,
+                      style: TextButton.styleFrom(foregroundColor: AppColors.terracotta),
+                      icon: const Icon(Icons.cancel_outlined, size: 18),
+                      label: const Text('Cancel'),
+                    ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

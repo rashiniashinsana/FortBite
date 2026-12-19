@@ -30,6 +30,27 @@ function createApp(db) {
     if (err.type === 'entity.parse.failed') {
       return res.status(400).json({ message: 'Request body must be valid JSON.' });
     }
+    const dbErrorMessages = {
+      ER_ACCESS_DENIED_ERROR:
+        'Database authentication failed. Check DB_USER and DB_PASSWORD in backend/.env.',
+      ECONNREFUSED:
+        'Cannot connect to MySQL. Ensure MySQL Server is running on DB_HOST:DB_PORT.',
+      ER_BAD_DB_ERROR:
+        'Database fortbite_db does not exist. Run "npm run db:init" in backend/.',
+      ER_NO_SUCH_TABLE:
+        'Database tables are missing. Run "npm run db:init" in backend/.',
+    };
+
+    if (err.code && dbErrorMessages[err.code]) {
+      logger.error('Database error during request', {
+        code: err.code,
+        method: req.method,
+        path: req.originalUrl,
+        error: err.message,
+      });
+      return res.status(503).json({ message: dbErrorMessages[err.code] });
+    }
+
     const statusCode = err.statusCode || 500;
     if (statusCode >= 500) {
       logger.error('Unhandled request error', {

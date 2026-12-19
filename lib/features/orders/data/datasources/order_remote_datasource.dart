@@ -1,12 +1,21 @@
 import 'package:dio/dio.dart';
 
-import '../../../../core/errors/exceptions.dart';
+import '../../../../core/constants/api_endpoints.dart';
+import '../../../../core/network/dio_error_mapper.dart';
+import '../../domain/entities/order.dart';
 import '../models/order_hive_model.dart';
 
+class OrderSyncResult {
+  const OrderSyncResult({required this.orderUuid, required this.outcome, this.serverCopy});
+
+  final String orderUuid;
+  final SyncOutcome outcome;
+  final OrderHiveModel? serverCopy;
+}
+
 abstract class OrderRemoteDataSource {
-  Future<void> syncOrders(List<OrderHiveModel> orders);
-  Future<List<OrderHiveModel>> getOrderHistory(String userId);
-  Future<void> cancelOrder(String orderUuid);
+  Future<List<OrderSyncResult>> syncOrders(List<OrderHiveModel> orders);
+  Future<List<OrderHiveModel>> getOrderHistory();
 }
 
 class OrderRemoteDataSourceImpl implements OrderRemoteDataSource {
@@ -15,81 +24,36 @@ class OrderRemoteDataSourceImpl implements OrderRemoteDataSource {
   final Dio _dio;
 
   @override
-  Future<void> syncOrders(List<OrderHiveModel> orders) async {
-    if (orders.isEmpty) return;
-    try {
-      await _dio.post<dynamic>(
-        '/api/v1/orders/sync',
+  Future<List<OrderSyncResult>> syncOrders(List<OrderHiveModel> orders) {
+    if (orders.isEmpty) return Future.value(const []);
+    return guardRemote(() async {
+      final response = await _dio.post<dynamic>(
+        ApiEndpoints.ordersSync,
         data: {'orders': orders.map((order) => order.toJson()).toList()},
       );
-    } on DioException catch (e) {
-      throw _mapDioException(e);
-    } catch (e) {
-      if (e is AppException) rethrow;
-      throw ServerException(e.toString());
-    }
+      final data = response.data;
+      final results = data is Map<String, dynamic> && data['results'] is List
+          ? data['results'] as List
+          : const [];
+      return results.whereType<Map<String, dynamic>>().map((raw) {
+        final order = raw['order'];
+        return OrderSyncResult(
+          orderUuid: raw['order_uuid'].toString(),
+          outcome: SyncOutcome.fromApi(raw['result'] as String?),
+          serverCopy: order is Map<String, dynamic> ? OrderHiveModel.fromJson(order) : null,
+        );
+      }).toList();
+    });
   }
 
   @override
-  Future<List<OrderHiveModel>> getOrderHistory(String userId) async {
-    try {
-      final response = await _dio.get<dynamic>('/api/v1/orders/user/$userId');
-      final rawList = _extractList(response.data);
-      return rawList
+  Future<List<OrderHiveModel>> getOrderHistory() {
+    return guardRemote(() async {
+      final response = await _dio.get<dynamic>(ApiEndpoints.myOrders);
+      return extractList(response.data, 'order history')
           .whereType<Map<String, dynamic>>()
           .map(OrderHiveModel.fromJson)
           .toList();
-    } on DioException catch (e) {
-      throw _mapDioException(e);
-    } catch (e) {
-      if (e is AppException) rethrow;
-      throw ServerException(e.toString());
-    }
-  }
-
-  @override
-  Future<void> cancelOrder(String orderUuid) async {
-    try {
-      await _dio.delete<dynamic>('/api/v1/orders/$orderUuid');
-    } on DioException catch (e) {
-      throw _mapDioException(e);
-    } catch (e) {
-      if (e is AppException) rethrow;
-      throw ServerException(e.toString());
-    }
-  }
-
-  List<dynamic> _extractList(dynamic data) {
-    if (data is List) return data;
-    if (data is Map<String, dynamic>) {
-      final nested = data['data'] ?? data['orders'];
-      if (nested is List) return nested;
-    }
-    throw const ServerException(
-      'Unexpected response format for order history.',
-    );
-  }
-
-  AppException _mapDioException(DioException e) {
-    switch (e.type) {
-      case DioExceptionType.connectionTimeout:
-      case DioExceptionType.sendTimeout:
-      case DioExceptionType.receiveTimeout:
-      case DioExceptionType.connectionError:
-        return NetworkException(e.message ?? 'Network connection error.');
-      case DioExceptionType.badResponse:
-        final statusCode = e.response?.statusCode;
-        final data = e.response?.data;
-        final message =
-            data is Map<String, dynamic> && data['message'] is String
-            ? data['message'] as String
-            : 'Server returned status $statusCode.';
-        return ServerException(message, statusCode);
-      case DioExceptionType.cancel:
-      case DioExceptionType.badCertificate:
-      case DioExceptionType.transformTimeout:
-      case DioExceptionType.unknown:
-        return ServerException(e.message ?? 'Unexpected network failure.');
-    }
+    });
   }
 }

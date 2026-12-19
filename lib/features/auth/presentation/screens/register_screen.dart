@@ -1,15 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/constants/app_colors.dart';
-import '../../../../main.dart';
-import '../../domain/entities/user_entity.dart';
+import '../../../../core/utils/validators.dart';
+import '../../../../core/widgets/fort_brand.dart';
+import '../../../../core/widgets/fort_feedback.dart';
+import '../../../../core/widgets/fort_form_controls.dart';
+import '../../../food_directory/presentation/providers/food_directory_provider.dart';
+import '../../domain/entities/auth_user.dart';
 import '../providers/auth_provider.dart';
-import '../widgets/auth_hero_art.dart';
+import '../widgets/auth_widgets.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
-  const RegisterScreen({super.key});
+  const RegisterScreen({super.key, this.initialRole = UserRole.customer});
+
+  final UserRole initialRole;
 
   @override
   ConsumerState<RegisterScreen> createState() => _RegisterScreenState();
@@ -20,288 +25,175 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _confirmController = TextEditingController();
 
+  late UserRole _role = widget.initialRole;
+  int? _cafeId;
   bool _obscurePassword = true;
-  UserRole _selectedRole = UserRole.customer;
+  bool _isSubmitting = false;
 
   @override
   void dispose() {
     _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
+    _confirmController.dispose();
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  Future<void> _register() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-
-    final error = await ref.read(authProvider.notifier).register(
+    setState(() => _isSubmitting = true);
+    final error = await ref
+        .read(authProvider.notifier)
+        .register(
           name: _nameController.text.trim(),
           email: _emailController.text.trim(),
           password: _passwordController.text,
-          role: _selectedRole,
+          role: _role,
+          cafeId: _role == UserRole.vendorAdmin ? _cafeId : null,
         );
-
     if (!mounted) return;
+    setState(() => _isSubmitting = false);
     if (error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error),
-          backgroundColor: AppColors.terracotta,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      showFortSnackBar(context, error, isError: true);
       return;
     }
-
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute<void>(builder: (_) => const MainLayoutScreen()),
-      (_) => false,
-    );
+    Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   @override
   Widget build(BuildContext context) {
-    final isLoading = ref.watch(authProvider).isLoading;
-    final textTheme = Theme.of(context).textTheme;
+    final cafesAsync = ref.watch(foodDirectoryProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.parchmentBackground,
-      body: SingleChildScrollView(
-        child: Column(
-          children: [
-            FortHeroBanner(
-              height: 200,
-              child: SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 24, 38),
+      appBar: const FortAppBar(),
+      body: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          child: Column(
+            children: [
+              const GalleFortBanner(height: 120),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+                child: Form(
+                  key: _formKey,
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      IconButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        icon: const Icon(
-                          Icons.arrow_back_rounded,
-                          color: AppColors.parchmentBackground,
+                      const FortHeading(
+                        title: 'Join FortBite',
+                        subtitle: 'Create an account to order across Galle Fort',
+                        centered: true,
+                        fontSize: 30,
+                      ),
+                      const SizedBox(height: 16),
+                      RoleSwitchLine(
+                        prefix: 'Sign up as',
+                        selected: _role,
+                        onChanged: (role) => setState(() => _role = role),
+                      ),
+                      const SizedBox(height: 22),
+                      FortTextField(
+                        label: 'Full Name',
+                        controller: _nameController,
+                        hint: 'Nimali Perera',
+                        icon: Icons.badge_outlined,
+                        textInputAction: TextInputAction.next,
+                        validator: Validators.personName,
+                      ),
+                      const SizedBox(height: 16),
+                      FortTextField(
+                        label: 'Email Address',
+                        controller: _emailController,
+                        hint: 'name@example.com',
+                        icon: Icons.mail_outline_rounded,
+                        keyboardType: TextInputType.emailAddress,
+                        textInputAction: TextInputAction.next,
+                        validator: Validators.email,
+                      ),
+                      const SizedBox(height: 16),
+                      FortTextField(
+                        label: 'Password',
+                        controller: _passwordController,
+                        hint: 'At least 6 characters',
+                        icon: Icons.lock_outline_rounded,
+                        obscureText: _obscurePassword,
+                        textInputAction: TextInputAction.next,
+                        validator: Validators.password,
+                        suffix: IconButton(
+                          tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+                          icon: Icon(
+                            _obscurePassword
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
+                          onPressed: () =>
+                              setState(() => _obscurePassword = !_obscurePassword),
                         ),
                       ),
-                      Padding(
-                        padding: const EdgeInsets.only(left: 8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'FORTBITE',
-                              style: GoogleFonts.cinzel(
-                                fontSize: 26,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 3,
-                                color: AppColors.accentGold,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Create your Galle Fort dining passport',
-                              style: textTheme.bodyMedium?.copyWith(
-                                color: AppColors.parchmentBackground,
-                              ),
-                            ),
-                          ],
+                      const SizedBox(height: 16),
+                      FortTextField(
+                        label: 'Confirm Password',
+                        controller: _confirmController,
+                        hint: 'Repeat your password',
+                        icon: Icons.lock_reset_rounded,
+                        obscureText: _obscurePassword,
+                        validator: (value) => value != _passwordController.text
+                            ? 'Passwords do not match.'
+                            : null,
+                      ),
+                      if (_role == UserRole.vendorAdmin) ...[
+                        const SizedBox(height: 16),
+                        Text(
+                          'Your Cafe',
+                          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            color: AppColors.espressoDark,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
+                        const SizedBox(height: 8),
+                        cafesAsync.when(
+                          loading: () => const LinearProgressIndicator(),
+                          error: (_, _) => const Text(
+                            'Cafe list unavailable. Connect to the internet to register a vendor account.',
+                            style: TextStyle(color: AppColors.terracotta),
+                          ),
+                          data: (cafes) => DropdownButtonFormField<int>(
+                            initialValue: _cafeId,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              prefixIcon: Icon(Icons.storefront_outlined),
+                              hintText: 'Select the cafe you manage',
+                            ),
+                            items: [
+                              for (final cafe in cafes)
+                                DropdownMenuItem(value: cafe.id, child: Text(cafe.name)),
+                            ],
+                            validator: (value) =>
+                                value == null ? 'Select your cafe.' : null,
+                            onChanged: (value) => setState(() => _cafeId = value),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 28),
+                      FortPrimaryButton(
+                        label: 'Create Account',
+                        isLoading: _isSubmitting,
+                        onPressed: _register,
+                      ),
+                      const SizedBox(height: 20),
+                      AuthSwitchPrompt(
+                        question: 'Already have an account?',
+                        action: 'Sign In',
+                        onTap: () => Navigator.of(context).maybePop(),
                       ),
                     ],
                   ),
                 ),
               ),
-            ),
-            Transform.translate(
-              offset: const Offset(0, -24),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Card(
-                  color: Colors.white,
-                  elevation: 4,
-                  shadowColor: AppColors.espressoDark.withValues(alpha: 0.14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(24),
-                    side: const BorderSide(color: AppColors.warmSandBorder),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            'Join FortBite',
-                            style: textTheme.headlineSmall?.copyWith(
-                              color: AppColors.espressoDark,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          SegmentedButton<UserRole>(
-                            segments: const [
-                              ButtonSegment<UserRole>(
-                                value: UserRole.customer,
-                                label: Text('Customer'),
-                                icon: Icon(Icons.person_outline_rounded),
-                              ),
-                              ButtonSegment<UserRole>(
-                                value: UserRole.vendorAdmin,
-                                label: Text('Vendor / Cafe Owner'),
-                                icon: Icon(Icons.storefront_outlined),
-                              ),
-                            ],
-                            selected: {_selectedRole},
-                            onSelectionChanged: (selection) {
-                              setState(() => _selectedRole = selection.first);
-                            },
-                          ),
-                          const SizedBox(height: 18),
-                          TextFormField(
-                            controller: _nameController,
-                            decoration: _inputDecoration(
-                              label: 'Full Name',
-                              icon: Icons.badge_outlined,
-                            ),
-                            validator: (value) {
-                              if (value == null || value.trim().length < 2) {
-                                return 'Enter your full name (min 2 characters).';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 14),
-                          TextFormField(
-                            controller: _emailController,
-                            keyboardType: TextInputType.emailAddress,
-                            decoration: _inputDecoration(
-                              label: 'Email Address',
-                              icon: Icons.email_outlined,
-                            ),
-                            validator: (value) {
-                              final trimmed = value?.trim() ?? '';
-                              if (trimmed.isEmpty ||
-                                  !trimmed.contains('@') ||
-                                  !trimmed.contains('.')) {
-                                return 'Enter a valid email address.';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 14),
-                          TextFormField(
-                            controller: _passwordController,
-                            obscureText: _obscurePassword,
-                            decoration: _inputDecoration(
-                              label: 'Password',
-                              icon: Icons.lock_outline_rounded,
-                              suffix: IconButton(
-                                icon: Icon(
-                                  _obscurePassword
-                                      ? Icons.visibility_outlined
-                                      : Icons.visibility_off_outlined,
-                                  color: AppColors.mutedUmber,
-                                ),
-                                onPressed: () => setState(
-                                  () => _obscurePassword = !_obscurePassword,
-                                ),
-                              ),
-                            ),
-                            validator: (value) {
-                              if (value == null || value.length < 6) {
-                                return 'Password must be at least 6 characters.';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 22),
-                          FilledButton(
-                            onPressed: isLoading ? null : _submit,
-                            style: FilledButton.styleFrom(
-                              backgroundColor: AppColors.primaryEspresso,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 15),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                            ),
-                            child: isLoading
-                                ? const SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : const Text('Create Account'),
-                          ),
-                          const SizedBox(height: 14),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                'Already registered? ',
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: AppColors.mutedUmber,
-                                ),
-                              ),
-                              GestureDetector(
-                                onTap: isLoading
-                                    ? null
-                                    : () => Navigator.of(context).pop(),
-                                child: Text(
-                                  'Sign In',
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: AppColors.primaryEspresso,
-                                    fontWeight: FontWeight.bold,
-                                    decoration: TextDecoration.underline,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  InputDecoration _inputDecoration({
-    required String label,
-    required IconData icon,
-    Widget? suffix,
-  }) {
-    return InputDecoration(
-      labelText: label,
-      prefixIcon: Icon(icon, color: AppColors.primaryEspresso),
-      suffixIcon: suffix,
-      filled: true,
-      fillColor: AppColors.parchmentBackground,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: AppColors.warmSandBorder),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: AppColors.warmSandBorder),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(
-          color: AppColors.primaryEspresso,
-          width: 1.5,
+            ],
+          ),
         ),
       ),
     );

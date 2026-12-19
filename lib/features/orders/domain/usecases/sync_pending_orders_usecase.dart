@@ -1,6 +1,7 @@
 import 'package:fpdart/fpdart.dart';
 
 import '../../../../core/errors/failures.dart';
+import '../entities/order.dart';
 import '../repositories/order_repository.dart';
 
 class SyncPendingOrdersUseCase {
@@ -8,7 +9,7 @@ class SyncPendingOrdersUseCase {
 
   final OrderRepository _repository;
 
-  Future<Either<Failure, int>> call() {
-    return _repository.syncPendingOrders();
+  Future<Either<Failure, SyncSummary>> call(String userId) {
+    return _repository.syncPendingOrders(userId);
   }
 }

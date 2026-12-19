@@ -9,6 +9,7 @@ class CustomBrewTimerWidget extends StatefulWidget {
   const CustomBrewTimerWidget({super.key, required this.recipe});
 
   final BrewRecipe recipe;
+
   @override
   State<CustomBrewTimerWidget> createState() => _CustomBrewTimerWidgetState();
 }

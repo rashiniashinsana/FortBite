@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../domain/entities/cafe.dart';
 
 class CafeCard extends StatelessWidget {
@@ -13,71 +14,41 @@ class CafeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final badges = cafe.dietaryBadges;
+    final availableItems = cafe.menuItems.where((i) => i.isAvailable).length;
 
     return Card(
-      color: AppColors.warmCardSurface,
-      elevation: 0,
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.warmSandBorder),
-      ),
       child: InkWell(
         onTap: onTap,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (cafe.imageUrl.isNotEmpty)
-              SizedBox(
-                height: 148,
-                width: double.infinity,
-                child: CachedNetworkImage(
-                  imageUrl: cafe.imageUrl,
-                  fit: BoxFit.cover,
-                  placeholder: (context, url) => _imagePlaceholder(),
-                  errorWidget: (context, url, error) => _imagePlaceholder(),
-                ),
-              ),
+            SizedBox(
+              height: 140,
+              width: double.infinity,
+              child: cafe.imageUrl.isEmpty
+                  ? _fallbackImage()
+                  : CachedNetworkImage(
+                      imageUrl: cafe.imageUrl,
+                      fit: BoxFit.cover,
+                      placeholder: (_, _) => _fallbackImage(),
+                      errorWidget: (_, _, _) => _fallbackImage(),
+                    ),
+            ),
             Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: Text(
-                          cafe.name,
-                          style: textTheme.titleMedium?.copyWith(
-                            color: AppColors.espressoDark,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
+                        child: Text(cafe.name, style: AppTheme.serif(fontSize: 20)),
                       ),
-                      if (badges.isVegan || badges.isHalal) ...[
-                        const SizedBox(width: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            if (badges.isVegan)
-                              const _DietaryBadge(
-                                label: 'Vegan',
-                                color: AppColors.onlineStatus,
-                              ),
-                            if (badges.isHalal)
-                              const _DietaryBadge(
-                                label: 'Halal',
-                                color: AppColors.accentGold,
-                              ),
-                          ],
-                        ),
-                      ],
+                      const Icon(Icons.chevron_right_rounded, color: AppColors.goldText),
                     ],
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 4),
                   Row(
                     children: [
                       const Icon(
@@ -97,6 +68,10 @@ class CafeCard extends StatelessWidget {
                           ),
                         ),
                       ),
+                      Text(
+                        '$availableItems on menu',
+                        style: textTheme.labelSmall?.copyWith(color: AppColors.goldText),
+                      ),
                     ],
                   ),
                   if (cafe.description.isNotEmpty) ...[
@@ -105,35 +80,11 @@ class CafeCard extends StatelessWidget {
                       cafe.description,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: textTheme.bodyMedium?.copyWith(
-                        color: AppColors.charcoalInk,
-                      ),
+                      style: textTheme.bodyMedium,
                     ),
                   ],
-                  if (cafe.hasWifi || cafe.hasAc || cafe.hasOutdoorSeating) ...[
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        if (cafe.hasWifi)
-                          const _AmenityChip(
-                            icon: Icons.wifi_rounded,
-                            label: 'Wi-Fi',
-                          ),
-                        if (cafe.hasAc)
-                          const _AmenityChip(
-                            icon: Icons.ac_unit_rounded,
-                            label: 'AC',
-                          ),
-                        if (cafe.hasOutdoorSeating)
-                          const _AmenityChip(
-                            icon: Icons.deck_rounded,
-                            label: 'Outdoor Seating',
-                          ),
-                      ],
-                    ),
-                  ],
+                  const SizedBox(height: 12),
+                  CafeFeatureChips(cafe: cafe),
                 ],
               ),
             ),
@@ -143,69 +94,69 @@ class CafeCard extends StatelessWidget {
     );
   }
 
-  Widget _imagePlaceholder() {
-    return Container(
-      color: AppColors.primaryEspresso.withValues(alpha: 0.1),
-      alignment: Alignment.center,
-      child: const Icon(
-        Icons.local_cafe_rounded,
-        size: 36,
-        color: AppColors.primaryEspresso,
-      ),
+  Widget _fallbackImage() {
+    return Image.asset(
+      'assets/images/galle_fort_banner.png',
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => Container(color: AppColors.warmCardSurface),
     );
   }
 }
 
-class _DietaryBadge extends StatelessWidget {
-  const _DietaryBadge({required this.label, required this.color});
+/// Amenity + dietary chips shared by the directory card and cafe detail page.
+class CafeFeatureChips extends StatelessWidget {
+  const CafeFeatureChips({super.key, required this.cafe});
 
-  final String label;
-  final Color color;
+  final Cafe cafe;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.16),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
-      ),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: AppColors.espressoDark,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
+    final badges = cafe.dietaryBadges;
+    final chips = <Widget>[
+      if (badges.isVegan) const _FeatureChip(label: 'Vegan', color: AppColors.onlineStatus),
+      if (badges.isHalal) const _FeatureChip(label: 'Halal', color: AppColors.goldText),
+      if (badges.isGlutenFree)
+        const _FeatureChip(label: 'Gluten-free', color: AppColors.primaryEspresso),
+      if (cafe.hasWifi) const _FeatureChip(icon: Icons.wifi_rounded, label: 'Wi-Fi'),
+      if (cafe.hasAc) const _FeatureChip(icon: Icons.ac_unit_rounded, label: 'AC'),
+      if (cafe.hasOutdoorSeating)
+        const _FeatureChip(icon: Icons.deck_rounded, label: 'Outdoor Seating'),
+    ];
+    if (chips.isEmpty) return const SizedBox.shrink();
+    return Wrap(spacing: 8, runSpacing: 6, children: chips);
   }
 }
 
-class _AmenityChip extends StatelessWidget {
-  const _AmenityChip({required this.icon, required this.label});
+class _FeatureChip extends StatelessWidget {
+  const _FeatureChip({required this.label, this.icon, this.color});
 
-  final IconData icon;
   final String label;
+  final IconData? icon;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
+    final accent = color ?? AppColors.primaryEspresso;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: AppColors.parchmentBackground,
+        color: color == null ? AppColors.parchmentBackground : accent.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.warmSandBorder),
+        border: Border.all(
+          color: color == null ? AppColors.warmSandBorder : accent.withValues(alpha: 0.4),
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: AppColors.primaryEspresso),
-          const SizedBox(width: 5),
+          if (icon != null) ...[
+            Icon(icon, size: 14, color: accent),
+            const SizedBox(width: 5),
+          ],
           Text(
             label,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: AppColors.charcoalInk,
+              color: color == null ? AppColors.charcoalInk : accent,
               fontWeight: FontWeight.w600,
             ),
           ),

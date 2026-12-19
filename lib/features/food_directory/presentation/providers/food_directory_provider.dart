@@ -1,7 +1,6 @@
-import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/constants/api_endpoints.dart';
+import '../../../../core/network/dio_provider.dart';
 import '../../../../core/network/network_info.dart';
 import '../../../../core/storage/hive_boxes.dart';
 import '../../data/datasources/food_local_datasource.dart';
@@ -10,17 +9,6 @@ import '../../data/repositories/food_directory_repository_impl.dart';
 import '../../domain/entities/cafe.dart';
 import '../../domain/repositories/food_directory_repository.dart';
 import '../../domain/usecases/get_cafes_usecase.dart';
-
-final dioProvider = Provider<Dio>((ref) {
-  final rootUrl = ApiEndpoints.baseUrl.replaceFirst(RegExp(r'/api/v1$'), '');
-  return Dio(
-    BaseOptions(
-      baseUrl: rootUrl,
-      connectTimeout: const Duration(seconds: 10),
-      receiveTimeout: const Duration(seconds: 10),
-    ),
-  );
-});
 
 final foodRemoteDatasourceProvider = Provider<FoodRemoteDataSource>((ref) {
   return FoodRemoteDataSourceImpl(ref.watch(dioProvider));
@@ -119,5 +107,15 @@ final filteredCafesProvider = Provider<AsyncValue<List<Cafe>>>((ref) {
       final matchesHalal = !halalOnly || cafe.dietaryBadges.isHalal;
       return matchesQuery && matchesVegan && matchesHalal;
     }).toList();
+  });
+});
+
+/// Looks a cafe up in the loaded (or Hive-cached) directory, so detail pages work offline.
+final cafeByIdProvider = Provider.family<AsyncValue<Cafe?>, int>((ref, id) {
+  return ref.watch(foodDirectoryProvider).whenData((cafes) {
+    for (final cafe in cafes) {
+      if (cafe.id == id) return cafe;
+    }
+    return null;
   });
 });

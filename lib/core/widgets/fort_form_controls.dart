@@ -19,6 +19,8 @@ class FortTextField extends StatelessWidget {
     this.enabled = true,
     this.autofillHints,
     this.onFieldSubmitted,
+    this.isDense = false,
+    this.contentPadding,
   });
 
   final String label;
@@ -34,6 +36,8 @@ class FortTextField extends StatelessWidget {
   final bool enabled;
   final Iterable<String>? autofillHints;
   final ValueChanged<String>? onFieldSubmitted;
+  final bool isDense;
+  final EdgeInsetsGeometry? contentPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -47,7 +51,7 @@ class FortTextField extends StatelessWidget {
             fontWeight: FontWeight.w600,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         TextFormField(
           controller: controller,
           validator: validator,
@@ -60,6 +64,8 @@ class FortTextField extends StatelessWidget {
           onFieldSubmitted: onFieldSubmitted,
           decoration: InputDecoration(
             hintText: hint,
+            isDense: isDense,
+            contentPadding: contentPadding,
             prefixIcon: icon == null ? null : Icon(icon),
             suffixIcon: suffix,
           ),

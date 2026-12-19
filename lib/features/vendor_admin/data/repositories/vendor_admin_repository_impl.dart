@@ -2,94 +2,100 @@ import 'package:fpdart/fpdart.dart';
 
 import '../../../../core/errors/exceptions.dart';
 import '../../../../core/errors/failures.dart';
+import '../../../../core/network/dio_error_mapper.dart';
 import '../../../../core/network/network_info.dart';
+import '../../../orders/domain/entities/order.dart';
 import '../../domain/entities/vendor_menu_item.dart';
 import '../../domain/repositories/vendor_admin_repository.dart';
+import '../datasources/vendor_local_datasource.dart';
 import '../datasources/vendor_remote_datasource.dart';
 import '../models/vendor_menu_item_model.dart';
 
 class VendorAdminRepositoryImpl implements VendorAdminRepository {
   const VendorAdminRepositoryImpl({
     required this.remoteDataSource,
+    required this.localDataSource,
     required this.networkInfo,
   });
 
   final VendorRemoteDataSource remoteDataSource;
+  final VendorLocalDataSource localDataSource;
   final NetworkInfo networkInfo;
+
+  Future<Either<Failure, T>> _online<T>(String offlineMessage, Future<T> Function() call) async {
+    if (!await networkInfo.isConnected) return Left(NetworkFailure(offlineMessage));
+    try {
+      return Right(await call());
+    } on AppException catch (e) {
+      return Left(failureFromException(e));
+    }
+  }
+
+  Future<Either<Failure, List<VendorMenuItem>>> _cachedMenu(Failure whenEmpty) async {
+    try {
+      final cached = await localDataSource.getCachedMenu();
+      return cached.isEmpty ? Left(whenEmpty) : Right(cached.map((m) => m.entity).toList());
+    } on CacheException {
+      return Left(whenEmpty);
+    }
+  }
 
   @override
   Future<Either<Failure, List<VendorMenuItem>>> getMenuItems() async {
     if (!await networkInfo.isConnected) {
-      return const Left(
-        NetworkFailure('Vendor portal requires an active internet connection.'),
+      return _cachedMenu(
+        const NetworkFailure('Offline and no saved copy of your menu yet. Connect once to load it.'),
       );
     }
     try {
       final models = await remoteDataSource.getMenuItems();
-      return Right(models.map((m) => m.toEntity()).toList());
-    } on ServerException catch (e) {
-      return Left(ServerFailure(e.message, e.statusCode));
-    } on NetworkException catch (e) {
-      return Left(NetworkFailure(e.message));
+      await localDataSource.cacheMenu(models);
+      return Right(models.map((m) => m.entity).toList());
+    } on UnauthorizedException catch (e) {
+      return Left(AuthFailure(e.message));
+    } on AppException catch (e) {
+      return _cachedMenu(failureFromException(e));
     }
   }
 
   @override
-  Future<Either<Failure, VendorMenuItem>> createMenuItem(
-    VendorMenuItem item,
-  ) async {
-    if (!await networkInfo.isConnected) {
-      return const Left(
-        NetworkFailure('Connect to the internet to add menu items.'),
-      );
-    }
-    try {
-      final created = await remoteDataSource.createMenuItem(
-        VendorMenuItemModel.fromEntity(item),
-      );
-      return Right(created.toEntity());
-    } on ServerException catch (e) {
-      return Left(ServerFailure(e.message, e.statusCode));
-    } on NetworkException catch (e) {
-      return Left(NetworkFailure(e.message));
-    }
+  Future<Either<Failure, VendorMenuItem>> createMenuItem(VendorMenuItem item) {
+    return _online('Connect to the internet to add menu items.', () async {
+      final created = await remoteDataSource.createMenuItem(VendorMenuItemModel(item));
+      return created.entity;
+    });
   }
 
   @override
-  Future<Either<Failure, VendorMenuItem>> updateMenuItem(
-    VendorMenuItem item,
-  ) async {
-    if (!await networkInfo.isConnected) {
-      return const Left(
-        NetworkFailure('Connect to the internet to update menu items.'),
-      );
-    }
-    try {
-      final updated = await remoteDataSource.updateMenuItem(
-        VendorMenuItemModel.fromEntity(item),
-      );
-      return Right(updated.toEntity());
-    } on ServerException catch (e) {
-      return Left(ServerFailure(e.message, e.statusCode));
-    } on NetworkException catch (e) {
-      return Left(NetworkFailure(e.message));
-    }
+  Future<Either<Failure, VendorMenuItem>> updateMenuItem(VendorMenuItem item) {
+    return _online('Connect to the internet to update menu items.', () async {
+      final updated = await remoteDataSource.updateMenuItem(VendorMenuItemModel(item));
+      return updated.entity;
+    });
   }
 
   @override
-  Future<Either<Failure, Unit>> deleteMenuItem(int id) async {
-    if (!await networkInfo.isConnected) {
-      return const Left(
-        NetworkFailure('Connect to the internet to delete menu items.'),
-      );
-    }
-    try {
+  Future<Either<Failure, Unit>> deleteMenuItem(int id) {
+    return _online('Connect to the internet to delete menu items.', () async {
       await remoteDataSource.deleteMenuItem(id);
-      return const Right(unit);
-    } on ServerException catch (e) {
-      return Left(ServerFailure(e.message, e.statusCode));
-    } on NetworkException catch (e) {
-      return Left(NetworkFailure(e.message));
+      return unit;
+    });
+  }
+
+  @override
+  Future<Either<Failure, List<OrderEntity>>> getCafeOrders() {
+    return _online('Connect to the internet to see incoming orders.', remoteDataSource.getCafeOrders);
+  }
+
+  @override
+  Future<Either<Failure, OrderEntity>> advanceOrder(OrderEntity order) {
+    final next = order.status.nextVendorStatus;
+    if (next == null) {
+      return Future.value(Left(ConflictFailure('This order is already ${order.status.label.toLowerCase()}.')));
     }
+    return _online(
+      'Connect to the internet to update order status.',
+      () => remoteDataSource.updateOrderStatus(order.orderUuid, next),
+    );
   }
 }

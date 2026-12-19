@@ -6,7 +6,10 @@ import '../../../../core/constants/app_colors.dart';
 import '../../domain/entities/order.dart';
 
 class OfflineQrTicketWidget extends StatelessWidget {
-  const OfflineQrTicketWidget({super.key, required this.order});
+  const OfflineQrTicketWidget({
+    super.key,
+    required this.order,
+  });
 
   final OrderEntity order;
 
@@ -168,12 +171,7 @@ class _OfflineQrPainter extends CustomPainter {
     return topLeft || topRight || bottomLeft;
   }
 
-  void _drawFinder(
-    Canvas canvas,
-    double cellSize,
-    int rowOffset,
-    int colOffset,
-  ) {
+  void _drawFinder(Canvas canvas, double cellSize, int rowOffset, int colOffset) {
     final darkPaint = Paint()..color = AppColors.espressoDark;
     final lightPaint = Paint()..color = Colors.white;
 
@@ -226,8 +224,7 @@ class _OfflineQrPainter extends CustomPainter {
       for (var c = 0; c < _gridSize; c++) {
         if (_isFinderArea(r, c)) continue;
         final idx = (r * _gridSize + c) % bytes.length;
-        final bit =
-            ((bytes[idx] ^ (seed >> ((r + c) % 24))) + r * 3 + c * 7) & 1;
+        final bit = ((bytes[idx] ^ (seed >> ((r + c) % 24))) + r * 3 + c * 7) & 1;
         if (bit == 1) {
           canvas.drawRect(
             Rect.fromLTWH(c * cellSize, r * cellSize, cellSize, cellSize),

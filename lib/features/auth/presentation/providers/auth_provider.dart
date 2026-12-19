@@ -1,75 +1,55 @@
-import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fpdart/fpdart.dart';
 
-import '../../../../core/constants/api_endpoints.dart';
+import '../../../../core/errors/failures.dart';
+import '../../../../core/network/dio_provider.dart';
 import '../../../../core/network/network_info.dart';
 import '../../../../core/storage/hive_boxes.dart';
-import '../../data/datasources/auth_local_datasource.dart';
 import '../../data/datasources/auth_remote_datasource.dart';
 import '../../data/repositories/auth_repository_impl.dart';
-import '../../domain/entities/user_entity.dart';
+import '../../domain/entities/auth_user.dart';
 import '../../domain/repositories/auth_repository.dart';
-import '../../domain/usecases/login_usecase.dart';
-import '../../domain/usecases/register_usecase.dart';
 
-final authDioProvider = Provider<Dio>((ref) {
-  return Dio(
-    BaseOptions(
-      baseUrl: ApiEndpoints.baseUrl,
-      connectTimeout: const Duration(seconds: 10),
-      receiveTimeout: const Duration(seconds: 10),
-    ),
-  );
-});
-
-final authRemoteDatasourceProvider = Provider<AuthRemoteDatasource>((ref) {
-  return AuthRemoteDatasourceImpl(ref.watch(authDioProvider));
-});
-
-final authLocalDatasourceProvider = Provider<AuthLocalDatasource>((ref) {
-  return AuthLocalDatasourceImpl(HiveBoxes.userPreferences);
+final authRemoteDatasourceProvider = Provider<AuthRemoteDataSource>((ref) {
+  return AuthRemoteDataSourceImpl(ref.watch(dioProvider));
 });
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   return AuthRepositoryImpl(
-    remoteDatasource: ref.watch(authRemoteDatasourceProvider),
-    localDatasource: ref.watch(authLocalDatasourceProvider),
+    remoteDataSource: ref.watch(authRemoteDatasourceProvider),
     networkInfo: ref.watch(networkInfoProvider),
+    prefsBox: HiveBoxes.userPreferences,
   );
 });
 
-final loginUseCaseProvider = Provider<LoginUseCase>((ref) {
-  return LoginUseCase(ref.watch(authRepositoryProvider));
-});
-
-final registerUseCaseProvider = Provider<RegisterUseCase>((ref) {
-  return RegisterUseCase(ref.watch(authRepositoryProvider));
-});
-
-class AuthNotifier extends AsyncNotifier<UserEntity?> {
+/// Session state: `null` means signed out (show the sign-in screen).
+class AuthNotifier extends AsyncNotifier<AuthUser?> {
   @override
-  Future<UserEntity?> build() async {
-    final result = await ref.read(authRepositoryProvider).getSavedUser();
+  Future<AuthUser?> build() async {
+    final result = await ref.read(authRepositoryProvider).getCurrentUser();
     return result.fold((_) => null, (user) => user);
+  }
+
+  /// Returns an error message, or null on success. The screen owns its
+  /// loading indicator so the auth gate does not unmount the form mid-request.
+  Future<String?> _apply(Future<Either<Failure, AuthUser>> request) async {
+    final result = await request;
+    return result.fold(
+      (failure) => failure.message,
+      (user) {
+        state = AsyncData(user);
+        return null;
+      },
+    );
   }
 
   Future<String?> login({
     required String email,
     required String password,
-  }) async {
-    state = const AsyncLoading();
-    final result = await ref
-        .read(loginUseCaseProvider)
-        .call(email: email, password: password);
-    return result.fold(
-      (failure) {
-        state = AsyncError(failure, StackTrace.current);
-        return failure.message;
-      },
-      (user) {
-        state = AsyncData(user);
-        return null;
-      },
+    required UserRole role,
+  }) {
+    return _apply(
+      ref.read(authRepositoryProvider).login(email: email, password: password, role: role),
     );
   }
 
@@ -78,33 +58,17 @@ class AuthNotifier extends AsyncNotifier<UserEntity?> {
     required String email,
     required String password,
     required UserRole role,
-  }) async {
-    state = const AsyncLoading();
-    final result = await ref
-        .read(registerUseCaseProvider)
-        .call(name: name, email: email, password: password, role: role);
-    return result.fold(
-      (failure) {
-        state = AsyncError(failure, StackTrace.current);
-        return failure.message;
-      },
-      (user) {
-        state = AsyncData(user);
-        return null;
-      },
+    int? cafeId,
+  }) {
+    return _apply(
+      ref
+          .read(authRepositoryProvider)
+          .register(name: name, email: email, password: password, role: role, cafeId: cafeId),
     );
   }
 
-  void continueAsGuest() {
-    state = const AsyncData(
-      UserEntity(
-        id: 'guest_offline',
-        name: 'Galle Fort Guest',
-        email: 'guest@fortbite.lk',
-        role: UserRole.customer,
-        isGuest: true,
-      ),
-    );
+  Future<String?> continueAsGuest() {
+    return _apply(ref.read(authRepositoryProvider).continueAsGuest());
   }
 
   Future<void> logout() async {
@@ -113,6 +77,11 @@ class AuthNotifier extends AsyncNotifier<UserEntity?> {
   }
 }
 
-final authProvider = AsyncNotifierProvider<AuthNotifier, UserEntity?>(
+final authProvider = AsyncNotifierProvider<AuthNotifier, AuthUser?>(
   AuthNotifier.new,
 );
+
+/// The signed-in user (or guest). Screens behind the auth gate can rely on it.
+final currentUserProvider = Provider<AuthUser>((ref) {
+  return ref.watch(authProvider).value ?? const AuthUser.guest();
+});

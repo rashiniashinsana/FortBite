@@ -1,78 +1,94 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/network/dio_provider.dart';
 import '../../../../core/network/network_info.dart';
-import '../../../food_directory/presentation/providers/food_directory_provider.dart';
+import '../../../../core/storage/hive_boxes.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
+import '../../../orders/domain/entities/order.dart';
+import '../../data/datasources/vendor_local_datasource.dart';
 import '../../data/datasources/vendor_remote_datasource.dart';
 import '../../data/repositories/vendor_admin_repository_impl.dart';
 import '../../domain/entities/vendor_menu_item.dart';
 import '../../domain/repositories/vendor_admin_repository.dart';
 
-final vendorRemoteDatasourceProvider = Provider<VendorRemoteDataSource>((ref) {
-  return VendorRemoteDataSourceImpl(ref.watch(dioProvider));
-});
-
 final vendorAdminRepositoryProvider = Provider<VendorAdminRepository>((ref) {
   return VendorAdminRepositoryImpl(
-    remoteDataSource: ref.watch(vendorRemoteDatasourceProvider),
+    remoteDataSource: VendorRemoteDataSourceImpl(ref.watch(dioProvider)),
+    localDataSource: VendorLocalDataSourceImpl(HiveBoxes.userPreferences),
     networkInfo: ref.watch(networkInfoProvider),
   );
 });
 
 class VendorAdminNotifier extends AsyncNotifier<List<VendorMenuItem>> {
   @override
-  Future<List<VendorMenuItem>> build() => _fetchMenuItems();
+  Future<List<VendorMenuItem>> build() {
+    ref.watch(currentUserProvider.select((u) => u.id));
+    return _fetch();
+  }
 
-  Future<List<VendorMenuItem>> _fetchMenuItems() async {
+  Future<List<VendorMenuItem>> _fetch() async {
     final result = await ref.read(vendorAdminRepositoryProvider).getMenuItems();
     return result.fold((failure) => throw failure, (items) => items);
   }
 
-  Future<void> refresh() async {
-    state = const AsyncLoading();
-    state = await AsyncValue.guard(_fetchMenuItems);
-  }
+  Future<void> refresh() async => state = await AsyncValue.guard(_fetch);
 
-  Future<String?> createItem(VendorMenuItem item) async {
-    final result = await ref
-        .read(vendorAdminRepositoryProvider)
-        .createMenuItem(item);
-    return result.fold((failure) => failure.message, (created) {
-      final current = state.value ?? const <VendorMenuItem>[];
-      state = AsyncData([created, ...current]);
-      return null;
-    });
-  }
+  List<VendorMenuItem> get _current => state.value ?? const [];
 
-  Future<String?> updateItem(VendorMenuItem item) async {
-    final result = await ref
-        .read(vendorAdminRepositoryProvider)
-        .updateMenuItem(item);
-    return result.fold((failure) => failure.message, (updated) {
-      final current = state.value ?? const <VendorMenuItem>[];
+  Future<String?> saveItem(VendorMenuItem item) async {
+    final repo = ref.read(vendorAdminRepositoryProvider);
+    final isNew = item.id == 0;
+    final result = isNew ? await repo.createMenuItem(item) : await repo.updateMenuItem(item);
+    return result.fold((failure) => failure.message, (saved) {
       state = AsyncData(
-        current.map((e) => e.id == updated.id ? updated : e).toList(),
+        isNew ? [saved, ..._current] : [for (final e in _current) e.id == saved.id ? saved : e],
       );
       return null;
     });
   }
 
-  Future<String?> toggleStock(VendorMenuItem item) {
-    return updateItem(item.copyWith(isInStock: !item.isInStock));
-  }
+  Future<String?> toggleStock(VendorMenuItem item) =>
+      saveItem(item.copyWith(isInStock: !item.isInStock));
 
   Future<String?> deleteItem(int id) async {
-    final result = await ref
-        .read(vendorAdminRepositoryProvider)
-        .deleteMenuItem(id);
+    final result = await ref.read(vendorAdminRepositoryProvider).deleteMenuItem(id);
     return result.fold((failure) => failure.message, (_) {
-      final current = state.value ?? const <VendorMenuItem>[];
-      state = AsyncData(current.where((e) => e.id != id).toList());
+      state = AsyncData(_current.where((e) => e.id != id).toList());
       return null;
     });
   }
 }
 
-final vendorAdminProvider =
-    AsyncNotifierProvider<VendorAdminNotifier, List<VendorMenuItem>>(
-      VendorAdminNotifier.new,
-    );
+final vendorAdminProvider = AsyncNotifierProvider<VendorAdminNotifier, List<VendorMenuItem>>(
+  VendorAdminNotifier.new,
+);
+
+class VendorOrdersNotifier extends AsyncNotifier<List<OrderEntity>> {
+  @override
+  Future<List<OrderEntity>> build() {
+    ref.watch(currentUserProvider.select((u) => u.id));
+    return _fetch();
+  }
+
+  Future<List<OrderEntity>> _fetch() async {
+    final result = await ref.read(vendorAdminRepositoryProvider).getCafeOrders();
+    return result.fold((failure) => throw failure, (orders) => orders);
+  }
+
+  Future<void> refresh() async => state = await AsyncValue.guard(_fetch);
+
+  Future<String?> advance(OrderEntity order) async {
+    final result = await ref.read(vendorAdminRepositoryProvider).advanceOrder(order);
+    return result.fold((failure) => failure.message, (updated) {
+      state = AsyncData([
+        for (final o in state.value ?? const <OrderEntity>[])
+          o.orderUuid == updated.orderUuid ? updated : o,
+      ]);
+      return null;
+    });
+  }
+}
+
+final vendorOrdersProvider = AsyncNotifierProvider<VendorOrdersNotifier, List<OrderEntity>>(
+  VendorOrdersNotifier.new,
+);

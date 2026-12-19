@@ -134,3 +134,57 @@ class OrderEntity {
     pickupNote,
   );
 }
+
+/// What the server did with one queued order during a sync.
+enum SyncOutcome {
+  created,
+  updated,
+  cancelled,
+  discarded,
+  conflict,
+  rejected;
+
+  static SyncOutcome fromApi(String? value) =>
+      SyncOutcome.values.firstWhere((o) => o.name == value, orElse: () => SyncOutcome.rejected);
+}
+
+class SyncSummary {
+  const SyncSummary({this.synced = 0, this.conflicts = 0, this.rejected = 0});
+
+  final int synced;
+  final int conflicts;
+  final int rejected;
+
+  bool get isEmpty => synced == 0 && conflicts == 0 && rejected == 0;
+
+  String describe() {
+    if (isEmpty) return 'All orders are already synced.';
+    final parts = [
+      if (synced > 0) 'Synced $synced order${synced == 1 ? '' : 's'}',
+      if (conflicts > 0)
+        '$conflicts already being prepared — kept the cafe\'s version',
+      if (rejected > 0) '$rejected could not be accepted',
+    ];
+    return '${parts.join('. ')}.';
+  }
+}
+
+extension OrderStatusX on OrderStatus {
+  String get label => switch (this) {
+    OrderStatus.pending => 'Pending',
+    OrderStatus.preparing => 'Preparing',
+    OrderStatus.ready => 'Ready',
+    OrderStatus.completed => 'Completed',
+    OrderStatus.cancelled => 'Cancelled',
+  };
+
+  /// Customers may edit or cancel only before the cafe starts preparing.
+  bool get isEditable => this == OrderStatus.pending;
+
+  OrderStatus? get nextVendorStatus => switch (this) {
+    OrderStatus.pending => OrderStatus.preparing,
+    OrderStatus.preparing => OrderStatus.ready,
+    OrderStatus.ready => OrderStatus.completed,
+    _ => null,
+  };
+}

@@ -50,7 +50,7 @@ class LoyaltyPassportScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Stamps are stored offline in Hive so you can show your pass inside thick rampart cafes.',
+                      'You earn a stamp automatically with every order. Stamps are stored on this phone so your pass works inside thick rampart walls.',
                       style: textTheme.bodySmall?.copyWith(
                         color: AppColors.mutedUmber,
                       ),
@@ -58,19 +58,6 @@ class LoyaltyPassportScreen extends ConsumerWidget {
                     const SizedBox(height: 14),
                     Row(
                       children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed:
-                                passport.stampsCount >= passport.totalSlots
-                                ? null
-                                : () => ref
-                                      .read(loyaltyProvider.notifier)
-                                      .addStamp(),
-                            icon: const Icon(Icons.add_circle_outline_rounded),
-                            label: const Text('Collect Stamp'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
                         Expanded(
                           child: FilledButton.icon(
                             onPressed: passport.canRedeemFreeCoffee
