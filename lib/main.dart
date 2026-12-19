@@ -12,6 +12,7 @@ import 'features/auth/presentation/screens/splash_screen.dart';
 import 'features/brew_guide/presentation/screens/brew_guide_screen.dart';
 import 'features/food_directory/presentation/screens/cafe_directory_screen.dart';
 import 'features/loyalty/presentation/screens/loyalty_passport_screen.dart';
+import 'features/orders/prese ntation/screens/order_history_screen.dart';
 import 'features/orders/presentation/screens/order_history_screen.dart';
 import 'features/vendor_admin/presentation/screens/vendor_dashboard_screen.dart';
 

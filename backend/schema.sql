@@ -4,15 +4,6 @@ CREATE DATABASE IF NOT EXISTS fortbite_db
 
 USE fortbite_db;
 
-CREATE TABLE IF NOT EXISTS users (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  name VARCHAR(120) NOT NULL,
-  email VARCHAR(190) NOT NULL UNIQUE,
-  password_hash VARCHAR(255) NOT NULL,
-  role ENUM('customer', 'vendor_admin') NOT NULL DEFAULT 'customer',
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
 CREATE TABLE IF NOT EXISTS cafes (
   id INT AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(160) NOT NULL,
@@ -29,6 +20,18 @@ CREATE TABLE IF NOT EXISTS cafes (
   is_halal BOOLEAN NOT NULL DEFAULT FALSE,
   is_gluten_free BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Vendor accounts are linked to the single cafe they manage (NULL for customers).
+CREATE TABLE IF NOT EXISTS users (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(120) NOT NULL,
+  email VARCHAR(190) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  role ENUM('customer', 'vendor_admin') NOT NULL DEFAULT 'customer',
+  cafe_id INT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_user_cafe FOREIGN KEY (cafe_id) REFERENCES cafes(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS menu_items (
@@ -62,7 +65,10 @@ CREATE TABLE IF NOT EXISTS orders (
   table_number VARCHAR(64) NULL,
   pickup_note VARCHAR(255) NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_order_cafe FOREIGN KEY (cafe_id) REFERENCES cafes(id) ON DELETE CASCADE
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_order_cafe FOREIGN KEY (cafe_id) REFERENCES cafes(id) ON DELETE CASCADE,
+  INDEX idx_orders_user (user_id),
+  INDEX idx_orders_cafe_status (cafe_id, status)
 );
 
 CREATE TABLE IF NOT EXISTS order_items (
@@ -132,5 +138,9 @@ INSERT INTO menu_items (
   (3, 1, 'Coconut Jaggery Croissant', 'Flaky laminated pastry glazed with unrefined kitul treacle.', 950.00, 'pastry', TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE),
   (4, 2, 'Rampart Cold Brew Tonic', '18-hour Kandy cold brew over artisanal tonic and lime peel.', 1350.00, 'beverage', TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE),
   (5, 2, 'Fort Heritage Egg Hopper', 'Crisp fermented rice-flour hopper with seeni sambol and katta sambol.', 1450.00, 'food', TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE),
-  (6, 3, 'Galle V60 Pour-Over', 'Single-estate Ratnapura light roast with citrus and honey notes.', 1400.00, 'coffee', TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE)
+  (6, 3, 'Galle V60 Pour-Over', 'Single-estate Ratnapura light roast with citrus and honey notes.', 1400.00, 'coffee', TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE),
+  (7, 1, 'Kithul Banana Bread', 'Red banana loaf with cashew crumble and kithul drizzle.', 750.00, 'pastry', TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE),
+  (8, 2, 'Vegetable Kottu Bowl', 'Chopped godamba roti tossed with leeks, carrot and curry gravy.', 1650.00, 'food', TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE),
+  (9, 2, 'Love Cake Slice', 'Semolina, cashew, pumpkin preserve and rose water.', 700.00, 'pastry', TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE),
+  (10, 3, 'Kurakkan Millet Cookie', 'Gluten-free finger-millet cookie with roasted sesame.', 450.00, 'pastry', TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE)
 ON DUPLICATE KEY UPDATE name = VALUES(name);
