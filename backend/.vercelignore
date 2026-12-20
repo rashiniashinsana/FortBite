@@ -1,4 +1,6 @@
 # Upload only what the API needs; secrets, scripts and tests stay off the server.
+# Keep both lists the same: paths start at backend/ when deploying from this folder
+# with the Vercel CLI, but at the repository root when Vercel builds from GitHub.
 /*
 !/api
 !/config
@@ -12,3 +14,18 @@
 !/package.json
 !/package-lock.json
 !/vercel.json
+
+!/backend
+/backend/*
+!/backend/api
+!/backend/config
+!/backend/middleware
+!/backend/public
+!/backend/routes
+!/backend/services
+!/backend/utils
+!/backend/app.js
+!/backend/db.js
+!/backend/package.json
+!/backend/package-lock.json
+!/backend/vercel.json
