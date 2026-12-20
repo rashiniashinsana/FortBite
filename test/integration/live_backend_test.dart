@@ -122,6 +122,62 @@ void main() {
     expect((box.get(uuid) as OrderHiveModel).status, 'cancelled');
   }, skip: _liveUrl.isEmpty ? 'set LIVE_API_URL to a development backend' : false);
 
+  test('one deleted menu item does not block the other queued orders', () async {
+    final network = _Network();
+    final id = const Uuid().v4();
+    final user = await AuthRemoteDataSourceImpl(dio).register(
+      name: 'Live Batch',
+      email: 'live-$id@example.com',
+      password: 'secret12',
+      role: UserRole.customer,
+    );
+    dio.options.headers['Authorization'] = 'Bearer ${user.token}';
+    final repository = OrderRepositoryImpl(
+      localDataSource: OrderLocalDataSourceImpl(box),
+      remoteDataSource: OrderRemoteDataSourceImpl(dio),
+      networkInfo: network,
+      currentUserId: () => user.id,
+    );
+    addTearDown(repository.dispose);
+
+    Future<String> queue(int menuItemId) async {
+      final uuid = const Uuid().v4();
+      await repository.createOrder(
+        OrderEntity(
+          orderUuid: uuid,
+          userId: user.id,
+          cafeId: 1,
+          cafeName: 'Pedlar Street Roasters',
+          items: [
+            OrderItemEntity(menuItemId: menuItemId, name: 'Item', unitPriceLkr: 100, quantity: 1),
+          ],
+          totalAmount: 100,
+          status: OrderStatus.pending,
+          isSynced: false,
+          createdAt: DateTime.now(),
+        ),
+      );
+      return uuid;
+    }
+
+    final first = await queue(1);
+    final stuck = await queue(999999);
+    final last = await queue(2);
+    network.online = true;
+
+    final summary = (await repository.syncPendingOrders(user.id)).getOrElse((f) => throw f);
+    expect((summary.synced, summary.rejected), (2, 1));
+    expect((box.get(first) as OrderHiveModel).isSynced, isTrue);
+    expect((box.get(last) as OrderHiveModel).isSynced, isTrue);
+    expect((box.get(stuck) as OrderHiveModel).isSynced, isFalse);
+
+    // Alone, it still reports the reason, and the customer can cancel it.
+    final retry = await repository.syncPendingOrders(user.id);
+    expect(retry.getLeft().toNullable()?.message, contains('no longer on this cafe menu'));
+    expect((await repository.cancelOrder(stuck)).isRight(), isTrue);
+    expect(box.get(stuck), isNull);
+  }, skip: _liveUrl.isEmpty ? 'set LIVE_API_URL to a development backend' : false);
+
   test('cafes and menus parse from the live API', () async {
     final cafes = await FoodRemoteDataSourceImpl(dio).getCafes();
     expect(cafes, hasLength(greaterThanOrEqualTo(3)));

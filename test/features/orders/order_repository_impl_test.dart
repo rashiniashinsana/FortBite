@@ -76,6 +76,7 @@ class InMemoryOrderLocal implements OrderLocalDataSource {
 
 class ScriptedOrderRemote implements OrderRemoteDataSource {
   SyncOutcome outcome = SyncOutcome.created;
+  final Set<String> rejectedUuids = {};
   OrderStatus serverStatus = OrderStatus.pending;
   bool throwNetworkError = false;
   final List<List<OrderHiveModel>> pushes = [];
@@ -86,13 +87,16 @@ class ScriptedOrderRemote implements OrderRemoteDataSource {
     pushes.add(orders);
     return [
       for (final o in orders)
-        OrderSyncResult(
-          orderUuid: o.orderUuid,
-          outcome: outcome,
-          serverCopy: OrderHiveModel.fromEntity(
-            o.toEntity().copyWith(isSynced: true, status: serverStatus),
+        if (rejectedUuids.contains(o.orderUuid))
+          OrderSyncResult(orderUuid: o.orderUuid, outcome: SyncOutcome.rejected)
+        else
+          OrderSyncResult(
+            orderUuid: o.orderUuid,
+            outcome: outcome,
+            serverCopy: OrderHiveModel.fromEntity(
+              o.toEntity().copyWith(isSynced: true, status: serverStatus),
+            ),
           ),
-        ),
     ];
   }
 
@@ -171,6 +175,22 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     expect(local.store['o-1']!.isSynced, isTrue);
+  });
+
+  test('a rejected order stays queued while the rest of the batch syncs', () async {
+    network.online = false;
+    await repo.createOrder(_order());
+    await repo.createOrder(_order(uuid: 'bad'));
+    await repo.createOrder(_order(uuid: 'o-2'));
+    network.online = true;
+    remote.rejectedUuids.add('bad');
+
+    final summary = (await repo.syncPendingOrders('7')).getRight().toNullable()!;
+
+    expect((summary.synced, summary.rejected), (2, 1));
+    expect(local.store['o-1']!.isSynced, isTrue);
+    expect(local.store['o-2']!.isSynced, isTrue);
+    expect(local.store['bad']!.isSynced, isFalse);
   });
 
   test('edit conflict keeps the cafe version and reports it', () async {

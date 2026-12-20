@@ -10,7 +10,7 @@ const { buildToken } = require('../utils/security');
 function createFakeDb(handlers) {
   const calls = [];
   async function query(sql, params = []) {
-    if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return { rows: [], rowCount: null };
+    if (/^(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)\b/.test(sql)) return { rows: [], rowCount: null };
     calls.push({ sql, params });
     const handler = handlers.find(([pattern]) => pattern.test(sql));
     if (!handler) throw new Error(`Unexpected SQL in test: ${sql}`);

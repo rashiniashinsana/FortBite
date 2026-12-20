@@ -1,6 +1,6 @@
 const express = require('express');
 const { requireAuth } = require('../middleware/auth');
-const { applySyncedOrder, fetchOrder, fetchOrders } = require('../services/orderService');
+const { applyOrderBatch, applySyncedOrder, fetchOrder, fetchOrders } = require('../services/orderService');
 const { isForeignKeyViolation } = require('../utils/dbErrors');
 const { withTransaction } = require('../utils/transaction');
 const { ValidationError, requireUuid } = require('../utils/validation');
@@ -16,21 +16,17 @@ module.exports = function createOrdersRouter(db) {
         throw new ValidationError('Provide between 1 and 50 orders to sync.');
       }
 
-      const results = await withTransaction(db, async (client) => {
-        // Lock orders in one global sequence so overlapping batches cannot deadlock.
-        const sequence = incoming
-          .map((raw, index) => ({ raw, index, uuid: requireUuid(raw?.order_uuid ?? raw?.orderUuid) }))
-          .sort((a, b) => (a.uuid < b.uuid ? -1 : Number(a.uuid > b.uuid)));
-        const applied = new Array(incoming.length);
-        for (const { raw, index } of sequence) {
-          applied[index] = await applySyncedOrder(client, req.user.id, raw);
-        }
-        return applied;
-      });
+      const results = await withTransaction(db, (client) =>
+        applyOrderBatch(client, req.user.id, incoming)
+      );
+      // With nothing applied, report why, exactly as for a single bad order.
+      const firstError = results.find((r) => r.error)?.error;
+      if (firstError && results.every((r) => r.error)) throw firstError;
 
       const withServerCopies = await Promise.all(
-        results.map(async (r) => ({
+        results.map(async ({ error, ...r }) => ({
           ...r,
+          ...(error ? { message: error.message } : {}),
           order: r.result === 'rejected' || r.result === 'discarded'
             ? null
             : await fetchOrder(db, r.order_uuid),

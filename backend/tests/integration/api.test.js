@@ -234,14 +234,97 @@ describe('FortBite API on PostgreSQL', { skip }, () => {
       assert.equal(await count('order_items', a.order_uuid), 1);
     });
 
-    it('rolls the whole batch back when one order is invalid', async () => {
-      const good = orderFor();
-      const bad = orderFor({
-        items: [{ menu_item_id: 4, name: 'Other cafe item', unit_price_lkr: 1350, quantity: 1 }],
+    describe('a batch with an order that can never be accepted', () => {
+      const unavailable = () => orderFor({
+        items: [
+          { menu_item_id: 1, name: 'Fine', unit_price_lkr: 1250, quantity: 1 },
+          { menu_item_id: 9999, name: 'Deleted item', unit_price_lkr: 500, quantity: 1 },
+        ],
       });
-      const res = await sync(alice, good, bad);
-      assert.equal(res.status, 400);
-      assert.equal(await count('orders', good.order_uuid), 0);
+
+      it('syncs the other orders and reports the bad one, whatever its position', async () => {
+        for (const position of [0, 1, 2]) {
+          const batch = [orderFor(), orderFor()];
+          const bad = unavailable();
+          batch.splice(position, 0, bad);
+          const res = await sync(alice, ...batch);
+          assert.equal(res.status, 200);
+          assert.equal(res.body.synced_count, 2);
+          assert.deepEqual(res.body.results.map((r) => r.order_uuid), batch.map((o) => o.order_uuid));
+          assert.deepEqual(res.body.results[position], {
+            order_uuid: bad.order_uuid,
+            result: 'rejected',
+            message: 'One or more items are no longer on this cafe menu.',
+            order: null,
+          });
+          assert.equal(await count('orders', bad.order_uuid), 0);
+          assert.equal(await count('order_items', batch[position ? 0 : 1].order_uuid), 1);
+        }
+      });
+
+      it('handles malformed, oversized and unknown-cafe orders the same way', async () => {
+        const good = orderFor();
+        const tooExpensive = orderFor({
+          items: Array.from({ length: 30 }, () => ({
+            menu_item_id: 5, name: 'x', unit_price_lkr: 1450, quantity: 50,
+          })),
+          cafe_id: 2,
+        });
+        await database.admin.query('UPDATE fortbite.menu_items SET price_lkr = 99999 WHERE id = 5');
+        const res = await sync(
+          alice, null, { order_uuid: 'nope' }, orderFor({ cafe_id: 77 }), tooExpensive, good
+        );
+        await database.admin.query('UPDATE fortbite.menu_items SET price_lkr = 1450 WHERE id = 5');
+        assert.equal(res.status, 200);
+        assert.deepEqual(
+          res.body.results.map((r) => r.result),
+          ['rejected', 'rejected', 'rejected', 'rejected', 'created']
+        );
+      });
+
+      it('still answers 400 with the reason when nothing could be applied', async () => {
+        const res = await sync(alice, unavailable());
+        assert.equal(res.status, 400);
+        assert.deepEqual(res.body, { message: 'One or more items are no longer on this cafe menu.' });
+      });
+
+      it('leaves a synced order intact when an edit to it is rejected', async () => {
+        const order = orderFor();
+        await sync(alice, order);
+        await sync(alice, { ...order, items: unavailable().items }, orderFor());
+        const { data } = (await call('get', `/orders/${order.order_uuid}`, alice)).body;
+        assert.equal(data.total_amount, 2500);
+        assert.equal(data.items.length, 1);
+      });
+
+      it('lets the customer clear the stuck order by fixing or cancelling it', async () => {
+        const bad = unavailable();
+        await sync(alice, bad);
+        assert.equal((await sync(alice, { ...bad, status: 'cancelled' })).body.results[0].result, 'discarded');
+        assert.equal((await sync(alice, { ...bad, items: bad.items.slice(0, 1) })).body.results[0].result, 'created');
+      });
+    });
+
+    it('aborts the batch when the database fails, so nothing is half-applied', async () => {
+      const first = orderFor({ order_uuid: '00000000-0000-4000-8000-000000000001' });
+      const second = orderFor({ order_uuid: 'ffffffff-ffff-4fff-8fff-ffffffffffff' });
+      const failing = {
+        query: (...args) => database.api.query(...args),
+        connect: async () => {
+          const client = await database.api.connect();
+          return {
+            query: (sql, params) =>
+              /INSERT INTO fortbite\.orders/.test(sql) && params[0] === second.order_uuid
+                ? Promise.reject(Object.assign(new Error('reset'), { code: 'ECONNRESET' }))
+                : client.query(sql, params),
+            release: (err) => client.release(err),
+          };
+        },
+      };
+      const res = await request(createApp(failing)).post('/api/v1/orders/sync')
+        .set('Authorization', `Bearer ${alice.token}`).send({ orders: [first, second] });
+      assert.equal(res.status, 503);
+      assert.equal(await count('orders', first.order_uuid), 0);
     });
 
     it('keeps the agreed price on edits after the menu price changes', async () => {

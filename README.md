@@ -39,6 +39,7 @@ Features: `auth`, `food_directory`, `orders`, `vendor_admin`, `loyalty`, `brew_g
 - Orders are saved to Hive first, shown as a QR counter pass, and pushed to `POST /api/v1/orders/sync` when online. Reconnecting triggers an automatic sync.
 - Conflicts: the server wins. A customer edit or cancellation is applied only while the order is still `pending`; otherwise the app keeps the cafe's version and says so.
 - Each order has a UUID made on the phone, so retries never create duplicates. The server sets item prices from the menu; edits keep the price already agreed.
+- Queued orders sync independently: one that cannot be accepted (for example, its item left the menu) stays queued to edit or cancel, and the rest go through.
 - Guest orders stay on the device and are moved to your account when you sign in.
 - The vendor menu is readable offline; changes to it need a connection.
 

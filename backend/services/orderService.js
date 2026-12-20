@@ -1,3 +1,4 @@
+const { isBadInput } = require('../utils/dbErrors');
 const {
   ValidationError,
   optionalText,
@@ -190,12 +191,44 @@ async function applySyncedOrder(client, userId, raw) {
   return outcome('updated');
 }
 
+/**
+ * Applies a batch of queued orders, isolating each in a savepoint so one order
+ * that can never be accepted (say, its item left the menu) does not block the
+ * rest. Such orders are "rejected" and stay queued on the phone to edit or
+ * cancel. Other errors still abort the whole batch, which is safe to retry.
+ */
+async function applyOrderBatch(client, userId, incoming) {
+  // Lock orders in one global sequence so overlapping batches cannot deadlock.
+  const sequence = incoming
+    .map((raw, index) => ({ raw, index, uuid: String(raw?.order_uuid ?? raw?.orderUuid ?? '').toLowerCase() }))
+    .sort((a, b) => (a.uuid < b.uuid ? -1 : Number(a.uuid > b.uuid)));
+
+  const results = new Array(incoming.length);
+  for (const { raw, index, uuid } of sequence) {
+    await client.query('SAVEPOINT queued_order');
+    try {
+      results[index] = await applySyncedOrder(client, userId, raw ?? {});
+    } catch (err) {
+      if (!(err instanceof ValidationError) && !isBadInput(err)) throw err;
+      await client.query('ROLLBACK TO SAVEPOINT queued_order');
+      const error =
+        err instanceof ValidationError
+          ? err
+          : new ValidationError('The order contains a value that cannot be saved.');
+      results[index] = { order_uuid: uuid, result: 'rejected', error };
+    }
+    await client.query('RELEASE SAVEPOINT queued_order');
+  }
+  return results;
+}
+
 function canTransition(from, to) {
   return (STATUS_TRANSITIONS[from] || []).includes(to);
 }
 
 module.exports = {
   STATUS_TRANSITIONS,
+  applyOrderBatch,
   applySyncedOrder,
   canTransition,
   fetchOrder,
