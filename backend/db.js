@@ -8,7 +8,9 @@ function createPool(connectionString = process.env.DATABASE_URL) {
   const pool = new Pool({
     ...buildConnectionConfig(connectionString),
     max: Number(process.env.DB_POOL_MAX || 10),
-    idleTimeoutMillis: 30000,
+    // Opening a TLS connection to a distant region takes over a second; reuse them.
+    idleTimeoutMillis: 5 * 60 * 1000,
+    keepAlive: true,
     application_name: 'fortbite-api',
   });
   // Without a listener, a dropped idle connection would crash the process.

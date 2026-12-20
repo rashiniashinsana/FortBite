@@ -79,43 +79,46 @@ function parseIncomingOrder(raw) {
  * Replaces client-supplied names and prices with trusted ones. Lines already on
  * the order keep the price the customer agreed to; new lines use today's menu.
  */
-async function priceItems(client, cafeId, items, orderUuid) {
+async function priceOrder(client, cafeId, items, orderUuid = null) {
   const ids = [...new Set(items.map((i) => i.menu_item_id))];
-  const { rows: menu } = await client.query(
-    'SELECT id, name, price_lkr FROM fortbite.menu_items WHERE cafe_id = $1 AND id = ANY($2::int[])',
-    [cafeId, ids]
+  const { rows } = await client.query(
+    `SELECT cafe.name AS cafe_name, menu.id,
+            coalesce(agreed.name, menu.name) AS name,
+            coalesce(agreed.unit_price_lkr, menu.price_lkr) AS price_lkr
+     FROM fortbite.cafes cafe
+     LEFT JOIN fortbite.menu_items menu ON menu.cafe_id = cafe.id AND menu.id = ANY($2::int[])
+     LEFT JOIN LATERAL (
+       SELECT name, unit_price_lkr FROM fortbite.order_items
+       WHERE order_uuid = $3::uuid AND menu_item_id = menu.id ORDER BY id LIMIT 1
+     ) agreed ON TRUE
+     WHERE cafe.id = $1`,
+    [cafeId, ids, orderUuid]
   );
-  if (menu.length !== ids.length) {
+  if (rows.length === 0) throw new ValidationError('Cafe not found for queued order.');
+  const trusted = new Map(rows.filter((row) => row.id !== null).map((row) => [row.id, row]));
+  if (trusted.size !== ids.length) {
     throw new ValidationError('One or more items are no longer on this cafe menu.');
   }
-  const trusted = new Map(menu.map((m) => [m.id, { name: m.name, price: Number(m.price_lkr) }]));
-
-  if (orderUuid) {
-    const { rows: agreed } = await client.query(
-      'SELECT menu_item_id, name, unit_price_lkr FROM fortbite.order_items WHERE order_uuid = $1',
-      [orderUuid]
-    );
-    for (const line of agreed) {
-      trusted.set(line.menu_item_id, { name: line.name, price: Number(line.unit_price_lkr) });
-    }
-  }
-  return items.map((item) => ({
-    ...item,
-    name: trusted.get(item.menu_item_id).name,
-    unit_price_lkr: trusted.get(item.menu_item_id).price,
-  }));
+  return {
+    cafeName: rows[0].cafe_name,
+    items: items.map((item) => ({
+      ...item,
+      name: trusted.get(item.menu_item_id).name,
+      unit_price_lkr: Number(trusted.get(item.menu_item_id).price_lkr),
+    })),
+  };
 }
 
-async function replaceItems(client, orderUuid, items) {
-  await client.query('DELETE FROM fortbite.order_items WHERE order_uuid = $1', [orderUuid]);
-  for (const item of items) {
-    await client.query(
-      `INSERT INTO fortbite.order_items
-         (order_uuid, menu_item_id, name, unit_price_lkr, quantity, note)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [orderUuid, item.menu_item_id, item.name, item.unit_price_lkr, item.quantity, item.note]
-    );
-  }
+/** SQL selecting `items` as rows; parameters start at `$first`. */
+function itemRows(items, first) {
+  const types = ['int', 'text', 'numeric', 'int', 'text'];
+  const arrays = types.map((type, index) => `$${first + index}::${type}[]`).join(', ');
+  return {
+    sql: `unnest(${arrays}) WITH ORDINALITY AS item (menu_item_id, name, unit_price_lkr, quantity, note, position)`,
+    params: ['menu_item_id', 'name', 'unit_price_lkr', 'quantity', 'note'].map((key) =>
+      items.map((item) => item[key])
+    ),
+  };
 }
 
 async function lockOrder(client, orderUuid) {
@@ -126,33 +129,56 @@ async function lockOrder(client, orderUuid) {
   return rows[0];
 }
 
-/** Returns false if a concurrent retry already inserted the same order UUID. */
+/**
+ * Saves the order and its items in one statement, as every round trip to a hosted
+ * database is slow. Returns false if a concurrent retry already inserted the UUID.
+ */
 async function insertOrder(client, userId, order) {
-  const { rows: cafes } = await client.query('SELECT name FROM fortbite.cafes WHERE id = $1', [
-    order.cafe_id,
-  ]);
-  if (cafes.length === 0) throw new ValidationError('Cafe not found for queued order.');
-  const items = await priceItems(client, order.cafe_id, order.items);
-
+  const { cafeName, items } = await priceOrder(client, order.cafe_id, order.items);
+  const lines = itemRows(items, 9);
   const { rowCount } = await client.query(
-    `INSERT INTO fortbite.orders
-       (order_uuid, user_id, cafe_id, cafe_name, total_amount, status, is_synced, table_number, pickup_note, created_at)
-     VALUES ($1, $2, $3, $4, $5, 'pending', TRUE, $6, $7, $8)
-     ON CONFLICT (order_uuid) DO NOTHING`,
+    `WITH new_order AS (
+       INSERT INTO fortbite.orders
+         (order_uuid, user_id, cafe_id, cafe_name, total_amount, status, is_synced, table_number, pickup_note, created_at)
+       VALUES ($1, $2, $3, $4, $5, 'pending', TRUE, $6, $7, $8)
+       ON CONFLICT (order_uuid) DO NOTHING
+       RETURNING order_uuid
+     )
+     INSERT INTO fortbite.order_items (order_uuid, menu_item_id, name, unit_price_lkr, quantity, note)
+     SELECT new_order.order_uuid, item.menu_item_id, item.name, item.unit_price_lkr, item.quantity, item.note
+     FROM new_order CROSS JOIN ${lines.sql}
+     ORDER BY item.position`,
     [
       order.order_uuid,
       userId,
       order.cafe_id,
-      cafes[0].name,
+      cafeName,
       orderTotal(items),
       order.table_number,
       order.pickup_note,
       order.created_at,
+      ...lines.params,
     ]
   );
-  if (rowCount === 0) return false;
-  await replaceItems(client, order.order_uuid, items);
-  return true;
+  return rowCount > 0;
+}
+
+async function updateOrder(client, cafeId, order) {
+  const { items } = await priceOrder(client, cafeId, order.items, order.order_uuid);
+  const lines = itemRows(items, 5);
+  await client.query(
+    `WITH changed AS (
+       UPDATE fortbite.orders SET total_amount = $2, table_number = $3, pickup_note = $4
+       WHERE order_uuid = $1
+     ), removed AS (
+       DELETE FROM fortbite.order_items WHERE order_uuid = $1
+     )
+     INSERT INTO fortbite.order_items (order_uuid, menu_item_id, name, unit_price_lkr, quantity, note)
+     SELECT $1, item.menu_item_id, item.name, item.unit_price_lkr, item.quantity, item.note
+     FROM ${lines.sql}
+     ORDER BY item.position`,
+    [order.order_uuid, orderTotal(items), order.table_number, order.pickup_note, ...lines.params]
+  );
 }
 
 /**
@@ -181,13 +207,7 @@ async function applySyncedOrder(client, userId, raw) {
     return outcome('cancelled');
   }
 
-  const items = await priceItems(client, existing.cafe_id, order.items, order.order_uuid);
-  await client.query(
-    `UPDATE fortbite.orders SET total_amount = $1, table_number = $2, pickup_note = $3
-     WHERE order_uuid = $4`,
-    [orderTotal(items), order.table_number, order.pickup_note, order.order_uuid]
-  );
-  await replaceItems(client, order.order_uuid, items);
+  await updateOrder(client, existing.cafe_id, order);
   return outcome('updated');
 }
 
@@ -204,8 +224,8 @@ async function applyOrderBatch(client, userId, incoming) {
     .sort((a, b) => (a.uuid < b.uuid ? -1 : Number(a.uuid > b.uuid)));
 
   const results = new Array(incoming.length);
+  await client.query('SAVEPOINT queued_order');
   for (const { raw, index, uuid } of sequence) {
-    await client.query('SAVEPOINT queued_order');
     try {
       results[index] = await applySyncedOrder(client, userId, raw ?? {});
     } catch (err) {
@@ -217,7 +237,7 @@ async function applyOrderBatch(client, userId, incoming) {
           : new ValidationError('The order contains a value that cannot be saved.');
       results[index] = { order_uuid: uuid, result: 'rejected', error };
     }
-    await client.query('RELEASE SAVEPOINT queued_order');
+    await client.query('RELEASE SAVEPOINT queued_order; SAVEPOINT queued_order');
   }
   return results;
 }

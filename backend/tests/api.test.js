@@ -114,13 +114,10 @@ describe('order routes', () => {
     let insertedTotal;
     const { app } = appWith([
       [/SELECT user_id, cafe_id, status FROM fortbite\.orders/, () => []],
-      [/SELECT name FROM fortbite\.cafes/, () => [{ name: 'Pedlar Street Roasters' }]],
-      [/SELECT id, name, price_lkr FROM fortbite\.menu_items/, () => [
-        { id: 1, name: 'Ceylon Spiced Iced Coffee', price_lkr: '1250.00' },
+      [/FROM fortbite\.cafes cafe/, () => [
+        { cafe_name: 'Pedlar Street Roasters', id: 1, name: 'Ceylon Spiced Iced Coffee', price_lkr: '1250.00' },
       ]],
       [/INSERT INTO fortbite\.orders/, (params) => { insertedTotal = params[4]; return [{}]; }],
-      [/DELETE FROM fortbite\.order_items/, () => []],
-      [/INSERT INTO fortbite\.order_items/, () => [{}]],
       [/SELECT \* FROM fortbite\.orders WHERE order_uuid/, () => [orderRow()]],
       [/FROM fortbite\.order_items WHERE order_uuid = ANY/, () => [orderItemRow]],
     ]);

@@ -23,15 +23,16 @@ module.exports = function createOrdersRouter(db) {
       const firstError = results.find((r) => r.error)?.error;
       if (firstError && results.every((r) => r.error)) throw firstError;
 
-      const withServerCopies = await Promise.all(
-        results.map(async ({ error, ...r }) => ({
-          ...r,
-          ...(error ? { message: error.message } : {}),
-          order: r.result === 'rejected' || r.result === 'discarded'
-            ? null
-            : await fetchOrder(db, r.order_uuid),
-        }))
-      );
+      const saved = results.filter((r) => !['rejected', 'discarded'].includes(r.result));
+      const orders = saved.length
+        ? await fetchOrders(db, 'order_uuid = ANY($1::uuid[])', [saved.map((r) => r.order_uuid)])
+        : [];
+      const copies = new Map(orders.map((order) => [order.order_uuid, order]));
+      const withServerCopies = results.map(({ error, ...r }) => ({
+        ...r,
+        ...(error ? { message: error.message } : {}),
+        order: r.result === 'rejected' ? null : copies.get(r.order_uuid) ?? null,
+      }));
 
       return res.status(200).json({
         synced_count: results.filter((r) => r.result !== 'rejected').length,
