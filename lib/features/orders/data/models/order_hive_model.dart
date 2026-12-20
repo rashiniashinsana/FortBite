@@ -111,7 +111,8 @@ class OrderHiveModel extends HiveObject {
       'total_amount': totalAmount,
       'status': status,
       'is_synced': isSynced,
-      'created_at': createdAt.toIso8601String(),
+      // UTC, because a hosted server does not share the phone's timezone.
+      'created_at': createdAt.toUtc().toIso8601String(),
       'table_number': tableNumber,
       'pickup_note': pickupNote,
     };

@@ -1,20 +1,26 @@
 {
   "name": "fortbite-backend",
   "version": "1.0.0",
-  "description": "FortBite Galle Fort Node.js + Express + MySQL REST API",
+  "description": "FortBite Galle Fort Node.js + Express + Supabase PostgreSQL REST API",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "db:init": "node scripts/init-db.js",
-    "test": "node --test \"tests/**/*.test.js\""
+    "db:migrate": "node scripts/init-db.js --no-seed",
+    "db:seed:demo": "node scripts/seed-demo.js",
+    "db:migrate-mysql": "node scripts/migrate-from-mysql.js",
+    "vendor:link": "node scripts/link-vendor.js",
+    "test": "node --test \"tests/*.test.js\"",
+    "test:integration": "node --test --test-timeout=30000 \"tests/integration/*.test.js\""
   },
   "dependencies": {
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
-    "mysql2": "^3.11.5"
+    "pg": "^8.23.1"
   },
   "devDependencies": {
+    "mysql2": "^3.27.0",
     "supertest": "^7.3.2"
   }
 }

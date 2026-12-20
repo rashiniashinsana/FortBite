@@ -1,6 +1,7 @@
 const express = require('express');
 const { requireAuth, requireRole, requireVendorCafe } = require('../middleware/auth');
 const { canTransition, fetchOrder, fetchOrders } = require('../services/orderService');
+const { withTransaction } = require('../utils/transaction');
 const {
   MENU_CATEGORIES,
   ORDER_STATUSES,
@@ -63,21 +64,12 @@ function parseMenuItem(body, current) {
 
 module.exports = function createVendorRouter(db) {
   const router = express.Router();
-  router.use(requireAuth, requireRole('vendor_admin'), requireVendorCafe);
-
-  async function findOwnedItem(req) {
-    const id = requirePositiveInt(req.params.id, 'Menu item ID');
-    const [rows] = await db.query('SELECT * FROM menu_items WHERE id = ? AND cafe_id = ?', [
-      id,
-      req.user.cafe_id,
-    ]);
-    return rows[0] || null;
-  }
+  router.use(requireAuth, requireRole('vendor_admin'), requireVendorCafe(db));
 
   router.get('/menu-items', async (req, res, next) => {
     try {
-      const [rows] = await db.query(
-        'SELECT * FROM menu_items WHERE cafe_id = ? ORDER BY category, name',
+      const { rows } = await db.query(
+        'SELECT * FROM fortbite.menu_items WHERE cafe_id = $1 ORDER BY category, lower(name), id',
         [req.user.cafe_id]
       );
       return res.status(200).json({ data: rows.map(formatVendorItem) });
@@ -90,11 +82,11 @@ module.exports = function createVendorRouter(db) {
     try {
       const item = parseMenuItem(req.body);
       const columns = ['cafe_id', ...Object.keys(item)];
-      const [result] = await db.query(
-        `INSERT INTO menu_items (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
+      const placeholders = columns.map((_, index) => `$${index + 1}`).join(', ');
+      const { rows } = await db.query(
+        `INSERT INTO fortbite.menu_items (${columns.join(', ')}) VALUES (${placeholders}) RETURNING *`,
         [req.user.cafe_id, ...Object.values(item)]
       );
-      const [rows] = await db.query('SELECT * FROM menu_items WHERE id = ?', [result.insertId]);
       return res.status(201).json({ data: formatVendorItem(rows[0]) });
     } catch (err) {
       return next(err);
@@ -103,17 +95,27 @@ module.exports = function createVendorRouter(db) {
 
   router.put('/menu-items/:id', async (req, res, next) => {
     try {
-      const current = await findOwnedItem(req);
-      if (!current) return res.status(404).json({ message: 'Menu item not found.' });
+      const id = requirePositiveInt(req.params.id, 'Menu item ID');
+      // Locked because partial updates merge with the current row.
+      const updated = await withTransaction(db, async (client) => {
+        const { rows: currentRows } = await client.query(
+          'SELECT * FROM fortbite.menu_items WHERE id = $1 AND cafe_id = $2 FOR UPDATE',
+          [id, req.user.cafe_id]
+        );
+        if (currentRows.length === 0) return null;
 
-      const item = parseMenuItem(req.body, current);
-      const assignments = Object.keys(item).map((column) => `${column} = ?`).join(', ');
-      await db.query(`UPDATE menu_items SET ${assignments} WHERE id = ?`, [
-        ...Object.values(item),
-        current.id,
-      ]);
-      const [rows] = await db.query('SELECT * FROM menu_items WHERE id = ?', [current.id]);
-      return res.status(200).json({ data: formatVendorItem(rows[0]) });
+        const item = parseMenuItem(req.body, currentRows[0]);
+        const assignments = Object.keys(item)
+          .map((column, index) => `${column} = $${index + 3}`)
+          .join(', ');
+        const { rows } = await client.query(
+          `UPDATE fortbite.menu_items SET ${assignments} WHERE id = $1 AND cafe_id = $2 RETURNING *`,
+          [id, req.user.cafe_id, ...Object.values(item)]
+        );
+        return rows[0];
+      });
+      if (!updated) return res.status(404).json({ message: 'Menu item not found.' });
+      return res.status(200).json({ data: formatVendorItem(updated) });
     } catch (err) {
       return next(err);
     }
@@ -121,9 +123,12 @@ module.exports = function createVendorRouter(db) {
 
   router.delete('/menu-items/:id', async (req, res, next) => {
     try {
-      const current = await findOwnedItem(req);
-      if (!current) return res.status(404).json({ message: 'Menu item not found.' });
-      await db.query('DELETE FROM menu_items WHERE id = ?', [current.id]);
+      const id = requirePositiveInt(req.params.id, 'Menu item ID');
+      const { rowCount } = await db.query(
+        'DELETE FROM fortbite.menu_items WHERE id = $1 AND cafe_id = $2',
+        [id, req.user.cafe_id]
+      );
+      if (rowCount === 0) return res.status(404).json({ message: 'Menu item not found.' });
       return res.status(200).json({ message: 'Menu item deleted.' });
     } catch (err) {
       return next(err);
@@ -137,8 +142,8 @@ module.exports = function createVendorRouter(db) {
         throw new ValidationError('Unknown order status filter.');
       }
       const data = status
-        ? await fetchOrders(db, 'cafe_id = ? AND status = ?', [req.user.cafe_id, status])
-        : await fetchOrders(db, 'cafe_id = ?', [req.user.cafe_id]);
+        ? await fetchOrders(db, 'cafe_id = $1 AND status = $2', [req.user.cafe_id, status])
+        : await fetchOrders(db, 'cafe_id = $1', [req.user.cafe_id]);
       return res.status(200).json({ data });
     } catch (err) {
       return next(err);
@@ -164,8 +169,20 @@ module.exports = function createVendorRouter(db) {
         });
       }
 
-      await db.query('UPDATE orders SET status = ? WHERE order_uuid = ?', [nextStatus, orderUuid]);
-      return res.status(200).json({ data: await fetchOrder(db, orderUuid) });
+      // Applies only if nobody changed the status since it was read above.
+      const { rowCount } = await db.query(
+        `UPDATE fortbite.orders SET status = $1
+         WHERE order_uuid = $2 AND cafe_id = $3 AND status = $4`,
+        [nextStatus, orderUuid, req.user.cafe_id, order.status]
+      );
+      const latest = await fetchOrder(db, orderUuid);
+      if (rowCount === 0) {
+        return res.status(409).json({
+          message: `Cannot move an order from ${latest?.status ?? order.status} to ${nextStatus}.`,
+          data: latest,
+        });
+      }
+      return res.status(200).json({ data: latest });
     } catch (err) {
       return next(err);
     }

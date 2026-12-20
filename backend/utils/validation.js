@@ -3,6 +3,8 @@ const MENU_CATEGORIES = ['coffee', 'food', 'pastry', 'beverage'];
 const ORDER_STATUSES = ['pending', 'preparing', 'ready', 'completed', 'cancelled'];
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const MAX_POSTGRES_INTEGER = 2147483647;
+
 class ValidationError extends Error {
   constructor(message) {
     super(message);
@@ -25,7 +27,7 @@ function optionalText(value, field, max) {
 
 function requirePositiveInt(value, field) {
   const number = Number(value);
-  if (!Number.isInteger(number) || number <= 0) {
+  if (!Number.isInteger(number) || number <= 0 || number > MAX_POSTGRES_INTEGER) {
     throw new ValidationError(`${field} must be a positive integer.`);
   }
   return number;
@@ -77,10 +79,15 @@ function orderTotal(items) {
   return Math.round(items.reduce((sum, i) => sum + i.unit_price_lkr * i.quantity, 0) * 100) / 100;
 }
 
-function toMysqlDate(value) {
-  const date = value ? new Date(value) : new Date();
-  const safe = Number.isNaN(date.getTime()) ? new Date() : date;
-  return safe.toISOString().slice(0, 19).replace('T', ' ');
+/**
+ * Parses the phone's order time. App versions before the Supabase migration sent
+ * local time without an offset, so read those as Sri Lanka time, not server time.
+ */
+function toTimestamp(value) {
+  if (!value) return new Date();
+  const hasOffset = typeof value !== 'string' || /(Z|[+-]\d{2}:?\d{2})$/i.test(value.trim());
+  const date = new Date(hasOffset ? value : `${value.trim()}+05:30`);
+  return Number.isNaN(date.getTime()) ? new Date() : date;
 }
 
 module.exports = {
@@ -95,5 +102,5 @@ module.exports = {
   requireUuid,
   requireOrderItems,
   orderTotal,
-  toMysqlDate,
+  toTimestamp,
 };

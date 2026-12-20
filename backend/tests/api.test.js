@@ -2,12 +2,12 @@ const assert = require('node:assert/strict');
 const { describe, it } = require('node:test');
 const request = require('supertest');
 
-const { appWith, customerToken, vendorToken } = require('./helpers');
+const { appWith, customerToken, linkedVendor, vendorToken } = require('./helpers');
 const { buildToken, hashPassword, verifyToken } = require('../utils/security');
 
 const ORDER_UUID = '3f2b8c1e-9a4d-4e6b-8f0a-1c2d3e4f5a6b';
 
-function orderRow(status = 'pending', userId = '7') {
+function orderRow(status = 'pending', userId = 7) {
   return {
     order_uuid: ORDER_UUID,
     user_id: userId,
@@ -48,8 +48,22 @@ describe('auth routes', () => {
     assert.equal(res.status, 400);
   });
 
-  it('requires a valid cafe for vendor registration', async () => {
-    const { app } = appWith([[/FROM cafes WHERE id/, () => []]]);
+  it('refuses vendor self-registration unless explicitly enabled', async () => {
+    const { app } = appWith([]);
+    const res = await request(app).post('/api/v1/auth/register').send({
+      name: 'Stranger',
+      email: 'stranger@example.com',
+      password: 'secret12',
+      role: 'vendor_admin',
+      cafe_id: 1,
+    });
+    assert.equal(res.status, 403);
+  });
+
+  it('requires a valid cafe for vendor registration', async (t) => {
+    process.env.ALLOW_VENDOR_SELF_REGISTRATION = 'true';
+    t.after(() => delete process.env.ALLOW_VENDOR_SELF_REGISTRATION);
+    const { app } = appWith([[/FROM fortbite\.cafes WHERE id/, () => []]]);
     const res = await request(app).post('/api/v1/auth/register').send({
       name: 'Vendor',
       email: 'vendor@fortbite.lk',
@@ -64,7 +78,7 @@ describe('auth routes', () => {
   it('logs in with correct credentials and returns a usable token', async () => {
     const passwordHash = hashPassword('secret12');
     const { app } = appWith([
-      [/FROM users WHERE email/, () => [
+      [/FROM fortbite\.users WHERE lower\(email\)/, () => [
         { id: 7, name: 'Nimali', email: 'c@fortbite.lk', password_hash: passwordHash, role: 'customer', cafe_id: null },
       ]],
     ]);
@@ -78,7 +92,7 @@ describe('auth routes', () => {
   it('rejects a wrong password', async () => {
     const passwordHash = hashPassword('secret12');
     const { app } = appWith([
-      [/FROM users WHERE email/, () => [
+      [/FROM fortbite\.users WHERE lower\(email\)/, () => [
         { id: 7, name: 'N', email: 'c@fortbite.lk', password_hash: passwordHash, role: 'customer' },
       ]],
     ]);
@@ -99,14 +113,16 @@ describe('order routes', () => {
   it('creates a queued order and recomputes the total on the server', async () => {
     let insertedTotal;
     const { app } = appWith([
-      [/SELECT user_id, status FROM orders/, () => []],
-      [/SELECT name FROM cafes/, () => [{ name: 'Pedlar Street Roasters' }]],
-      [/SELECT id FROM menu_items/, () => [{ id: 1 }]],
-      [/INSERT INTO orders/, (params) => { insertedTotal = params[4]; return { affectedRows: 1 }; }],
-      [/DELETE FROM order_items/, () => ({ affectedRows: 0 })],
-      [/INSERT INTO order_items/, () => ({ affectedRows: 1 })],
-      [/SELECT \* FROM orders WHERE order_uuid/, () => [orderRow()]],
-      [/FROM order_items WHERE order_uuid IN/, () => [orderItemRow]],
+      [/SELECT user_id, cafe_id, status FROM fortbite\.orders/, () => []],
+      [/SELECT name FROM fortbite\.cafes/, () => [{ name: 'Pedlar Street Roasters' }]],
+      [/SELECT id, name, price_lkr FROM fortbite\.menu_items/, () => [
+        { id: 1, name: 'Ceylon Spiced Iced Coffee', price_lkr: '1250.00' },
+      ]],
+      [/INSERT INTO fortbite\.orders/, (params) => { insertedTotal = params[4]; return [{}]; }],
+      [/DELETE FROM fortbite\.order_items/, () => []],
+      [/INSERT INTO fortbite\.order_items/, () => [{}]],
+      [/SELECT \* FROM fortbite\.orders WHERE order_uuid/, () => [orderRow()]],
+      [/FROM fortbite\.order_items WHERE order_uuid = ANY/, () => [orderItemRow]],
     ]);
 
     const res = await request(app)
@@ -118,7 +134,7 @@ describe('order routes', () => {
           user_id: 'someone-else',
           cafe_id: 1,
           total_amount: 1,
-          items: [{ menu_item_id: 1, name: 'Ceylon Spiced Iced Coffee', unit_price_lkr: 1250, quantity: 2 }],
+          items: [{ menu_item_id: 1, name: 'Ceylon Spiced Iced Coffee', unit_price_lkr: 1, quantity: 2 }],
         }],
       });
 
@@ -130,9 +146,9 @@ describe('order routes', () => {
 
   it('keeps the server copy when the cafe already started the order', async () => {
     const { app } = appWith([
-      [/SELECT user_id, status FROM orders/, () => [{ user_id: '7', status: 'preparing' }]],
-      [/SELECT \* FROM orders WHERE order_uuid/, () => [orderRow('preparing')]],
-      [/FROM order_items WHERE order_uuid IN/, () => [orderItemRow]],
+      [/SELECT user_id, cafe_id, status FROM fortbite\.orders/, () => [{ user_id: 7, cafe_id: 1, status: 'preparing' }]],
+      [/SELECT \* FROM fortbite\.orders WHERE order_uuid/, () => [orderRow('preparing')]],
+      [/FROM fortbite\.order_items WHERE order_uuid = ANY/, () => [orderItemRow]],
     ]);
     const res = await request(app)
       .post('/api/v1/orders/sync')
@@ -151,8 +167,8 @@ describe('order routes', () => {
 
   it('refuses to cancel an order that is already being prepared', async () => {
     const { app } = appWith([
-      [/SELECT \* FROM orders WHERE order_uuid/, () => [orderRow('preparing')]],
-      [/FROM order_items WHERE order_uuid IN/, () => [orderItemRow]],
+      [/SELECT \* FROM fortbite\.orders WHERE order_uuid/, () => [orderRow('preparing')]],
+      [/FROM fortbite\.order_items WHERE order_uuid = ANY/, () => [orderItemRow]],
     ]);
     const res = await request(app)
       .delete(`/api/v1/orders/${ORDER_UUID}`)
@@ -162,8 +178,8 @@ describe('order routes', () => {
 
   it('hides orders that belong to another user', async () => {
     const { app } = appWith([
-      [/SELECT \* FROM orders WHERE order_uuid/, () => [orderRow('pending', '42')]],
-      [/FROM order_items WHERE order_uuid IN/, () => [orderItemRow]],
+      [/SELECT \* FROM fortbite\.orders WHERE order_uuid/, () => [orderRow('pending', 42)]],
+      [/FROM fortbite\.order_items WHERE order_uuid = ANY/, () => [orderItemRow]],
     ]);
     const res = await request(app)
       .get(`/api/v1/orders/${ORDER_UUID}`)
@@ -183,17 +199,18 @@ describe('vendor routes', () => {
 
   it('scopes menu items to the vendor cafe', async () => {
     const { app, db } = appWith([
-      [/FROM menu_items WHERE cafe_id = \?/, () => []],
+      linkedVendor,
+      [/FROM fortbite\.menu_items WHERE cafe_id = \$1/, () => []],
     ]);
     const res = await request(app)
       .get('/api/v1/vendor/menu-items')
       .set('Authorization', `Bearer ${vendorToken}`);
     assert.equal(res.status, 200);
-    assert.deepEqual(db.calls[0].params, [1]);
+    assert.deepEqual(db.calls[1].params, [1]);
   });
 
   it('rejects an invalid menu category', async () => {
-    const { app } = appWith([]);
+    const { app } = appWith([linkedVendor]);
     const res = await request(app)
       .post('/api/v1/vendor/menu-items')
       .set('Authorization', `Bearer ${vendorToken}`)
@@ -203,8 +220,9 @@ describe('vendor routes', () => {
 
   it('enforces the order status workflow', async () => {
     const { app } = appWith([
-      [/SELECT \* FROM orders WHERE order_uuid/, () => [orderRow('pending')]],
-      [/FROM order_items WHERE order_uuid IN/, () => [orderItemRow]],
+      linkedVendor,
+      [/SELECT \* FROM fortbite\.orders WHERE order_uuid/, () => [orderRow('pending')]],
+      [/FROM fortbite\.order_items WHERE order_uuid = ANY/, () => [orderItemRow]],
     ]);
     const res = await request(app)
       .patch(`/api/v1/vendor/orders/${ORDER_UUID}/status`)

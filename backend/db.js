@@ -1,15 +1,21 @@
-const mysql = require('mysql2/promise');
 require('dotenv').config();
 
-const pool = mysql.createPool({
-  host: process.env.DB_HOST || '127.0.0.1',
-  port: Number(process.env.DB_PORT || 3306),
-  user: process.env.DB_USER || 'root',
-  password: process.env.DB_PASSWORD || '',
-  database: process.env.DB_NAME || 'fortbite_db',
-  waitForConnections: true,
-  connectionLimit: 10,
-  queueLimit: 0,
-});
+const { Pool } = require('pg');
+const { buildConnectionConfig } = require('./config/database');
+const logger = require('./utils/logger');
 
-module.exports = pool;
+function createPool(connectionString = process.env.DATABASE_URL) {
+  const pool = new Pool({
+    ...buildConnectionConfig(connectionString),
+    max: Number(process.env.DB_POOL_MAX || 10),
+    idleTimeoutMillis: 30000,
+    application_name: 'fortbite-api',
+  });
+  // Without a listener, a dropped idle connection would crash the process.
+  pool.on('error', (err) => {
+    logger.warn('Idle database connection lost', { code: err.code, error: err.message });
+  });
+  return pool;
+}
+
+module.exports = { createPool };

@@ -2,12 +2,28 @@ const crypto = require('crypto');
 
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7;
 
-function getSecret() {
-  const secret = process.env.JWT_SECRET;
-  if (!secret && process.env.NODE_ENV === 'production') {
-    throw new Error('JWT_SECRET must be set in production.');
+const MIN_SECRET_LENGTH = 32;
+
+// Development fallback: random per process, so it can never be guessed or reused.
+const ephemeralSecret = crypto.randomBytes(32).toString('hex');
+
+function isStrongSecret(secret) {
+  return secret.length >= MIN_SECRET_LENGTH && new Set(secret).size >= 10;
+}
+
+/** Call at startup so a misconfigured production server never accepts traffic. */
+function assertSecretConfigured() {
+  const secret = process.env.JWT_SECRET || '';
+  if (process.env.NODE_ENV === 'production' && !isStrongSecret(secret)) {
+    throw new Error(
+      `JWT_SECRET must be a random string of at least ${MIN_SECRET_LENGTH} characters in production.`
+    );
   }
-  return secret || 'fortbite-dev-secret';
+}
+
+function getSecret() {
+  assertSecretConfigured();
+  return process.env.JWT_SECRET || ephemeralSecret;
 }
 
 function hashPassword(password) {
@@ -61,4 +77,4 @@ function verifyToken(token, nowSeconds = Math.floor(Date.now() / 1000)) {
   }
 }
 
-module.exports = { hashPassword, verifyPassword, buildToken, verifyToken };
+module.exports = { assertSecretConfigured, isStrongSecret, hashPassword, verifyPassword, buildToken, verifyToken };

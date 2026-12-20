@@ -8,6 +8,7 @@ import 'package:fortbite/core/widgets/quantity_stepper.dart';
 import 'package:fortbite/features/loyalty/data/datasources/loyalty_local_datasource.dart';
 import 'package:fortbite/features/loyalty/data/repositories/loyalty_repository_impl.dart';
 import 'package:fortbite/features/loyalty/domain/entities/loyalty_passport.dart';
+import 'package:fortbite/features/orders/data/models/order_hive_model.dart';
 import 'package:fortbite/features/orders/domain/entities/order.dart';
 import 'package:fortbite/features/orders/presentation/providers/cart_and_order_provider.dart';
 
@@ -142,5 +143,25 @@ void main() {
     await tester.tap(find.byTooltip('Decrease'));
     await tester.pump();
     expect(quantity, 1);
+  });
+
+  test('order times are sent in UTC and survive the round trip', () {
+    final created = DateTime(2026, 12, 20, 10, 30);
+    final json = OrderHiveModel.fromEntity(
+      OrderEntity(
+        orderUuid: '3f2b8c1e-9a4d-4e6b-8f0a-1c2d3e4f5a6b',
+        userId: '7',
+        cafeId: 1,
+        cafeName: 'Pedlar Street Roasters',
+        items: const [],
+        totalAmount: 0,
+        status: OrderStatus.pending,
+        isSynced: false,
+        createdAt: created,
+      ),
+    ).toJson();
+
+    expect(json['created_at'], endsWith('Z'));
+    expect(OrderHiveModel.fromJson(json).createdAt.toLocal(), created);
   });
 }

@@ -5,6 +5,7 @@ const createAuthRouter = require('./routes/auth');
 const createCafesRouter = require('./routes/cafes');
 const createOrdersRouter = require('./routes/orders');
 const createVendorRouter = require('./routes/vendor');
+const { isBadInput, unavailableHint } = require('./utils/dbErrors');
 const logger = require('./utils/logger');
 
 function createApp(db) {
@@ -30,25 +31,21 @@ function createApp(db) {
     if (err.type === 'entity.parse.failed') {
       return res.status(400).json({ message: 'Request body must be valid JSON.' });
     }
-    const dbErrorMessages = {
-      ER_ACCESS_DENIED_ERROR:
-        'Database authentication failed. Check DB_USER and DB_PASSWORD in backend/.env.',
-      ECONNREFUSED:
-        'Cannot connect to MySQL. Ensure MySQL Server is running on DB_HOST:DB_PORT.',
-      ER_BAD_DB_ERROR:
-        'Database fortbite_db does not exist. Run "npm run db:init" in backend/.',
-      ER_NO_SUCH_TABLE:
-        'Database tables are missing. Run "npm run db:init" in backend/.',
-    };
-
-    if (err.code && dbErrorMessages[err.code]) {
-      logger.error('Database error during request', {
+    const hint = unavailableHint(err);
+    if (hint) {
+      logger.error('Database unavailable during request', {
         code: err.code,
         method: req.method,
         path: req.originalUrl,
         error: err.message,
+        hint,
       });
-      return res.status(503).json({ message: dbErrorMessages[err.code] });
+      return res.status(503).json({
+        message: 'The FortBite database is temporarily unavailable. Please try again shortly.',
+      });
+    }
+    if (isBadInput(err)) {
+      return res.status(400).json({ message: 'The request contains a value that cannot be saved.' });
     }
 
     const statusCode = err.statusCode || 500;

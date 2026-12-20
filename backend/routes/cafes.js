@@ -46,8 +46,10 @@ module.exports = function createCafesRouter(db) {
 
   router.get('/', async (req, res, next) => {
     try {
-      const [cafes] = await db.query('SELECT * FROM cafes ORDER BY id ASC');
-      const [items] = await db.query('SELECT * FROM menu_items ORDER BY category, id ASC');
+      const { rows: cafes } = await db.query('SELECT * FROM fortbite.cafes ORDER BY id ASC');
+      const { rows: items } = await db.query(
+        'SELECT * FROM fortbite.menu_items ORDER BY category, id ASC'
+      );
 
       const itemsByCafe = new Map();
       for (const item of items) {
@@ -66,12 +68,12 @@ module.exports = function createCafesRouter(db) {
   router.get('/:id', async (req, res, next) => {
     try {
       const cafeId = requirePositiveInt(req.params.id, 'Cafe ID');
-      const [cafes] = await db.query('SELECT * FROM cafes WHERE id = ? LIMIT 1', [cafeId]);
+      const { rows: cafes } = await db.query('SELECT * FROM fortbite.cafes WHERE id = $1', [cafeId]);
       if (cafes.length === 0) {
         return res.status(404).json({ message: 'Cafe not found.' });
       }
-      const [items] = await db.query(
-        'SELECT * FROM menu_items WHERE cafe_id = ? ORDER BY category, id ASC',
+      const { rows: items } = await db.query(
+        'SELECT * FROM fortbite.menu_items WHERE cafe_id = $1 ORDER BY category, id ASC',
         [cafeId]
       );
       return res.status(200).json({ data: formatCafe(cafes[0], items.map(formatMenuItem)) });
@@ -83,12 +85,12 @@ module.exports = function createCafesRouter(db) {
   router.get('/:id/menu', async (req, res, next) => {
     try {
       const cafeId = requirePositiveInt(req.params.id, 'Cafe ID');
-      const [cafes] = await db.query('SELECT id FROM cafes WHERE id = ? LIMIT 1', [cafeId]);
+      const { rows: cafes } = await db.query('SELECT id FROM fortbite.cafes WHERE id = $1', [cafeId]);
       if (cafes.length === 0) {
         return res.status(404).json({ message: 'Cafe not found.' });
       }
-      const [items] = await db.query(
-        'SELECT * FROM menu_items WHERE cafe_id = ? ORDER BY category, id ASC',
+      const { rows: items } = await db.query(
+        'SELECT * FROM fortbite.menu_items WHERE cafe_id = $1 ORDER BY category, id ASC',
         [cafeId]
       );
       return res.status(200).json({ data: items.map(formatMenuItem) });

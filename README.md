@@ -36,31 +36,128 @@ Features: `auth`, `food_directory`, `orders`, `vendor_admin`, `loyalty`, `brew_g
 ### Offline behaviour
 
 - Cafes and menus are cached in Hive; the directory works with no signal.
-- Orders are saved to Hive first, shown as a QR counter pass, and pushed to `POST /api/orders/sync` when online. Reconnecting triggers an automatic sync.
+- Orders are saved to Hive first, shown as a QR counter pass, and pushed to `POST /api/v1/orders/sync` when online. Reconnecting triggers an automatic sync.
 - Conflicts: the server wins. A customer edit or cancellation is applied only while the order is still `pending`; otherwise the app keeps the cafe's version and says so.
+- Each order has a UUID made on the phone, so retries never create duplicates. The server sets item prices from the menu; edits keep the price already agreed.
 - Guest orders stay on the device and are moved to your account when you sign in.
 - The vendor menu is readable offline; changes to it need a connection.
 
-## Running the backend
+## Database: Supabase PostgreSQL
 
-Requirements: Node.js 18+ and MySQL 8.
-
-```powershell
-cd backend
-npm install
-copy .env.example .env      # then fill in DB_* and JWT_SECRET
-npm run db:init             # creates tables, seed cafes/menu and demo users
-npm start                   # http://localhost:3000
+```
+Flutter app ── HTTPS ──> Express API (/api/v1) ── TLS ──> Supabase PostgreSQL
+   └─ Hive (offline cache + order queue)
 ```
 
-If you already created the database from an older `schema.sql`, run `migrations/001_vendor_cafe_link.sql` once instead of `db:init`.
+The app never connects to the database. Tables live in a private `fortbite` schema that the Supabase Data API does not expose; row level security and grants limit access to one role, `fortbite_api`. Supabase Auth is not used.
 
-Demo accounts (password is `DEMO_PASSWORD` from `.env`, default `fortbite123`):
+### 1. Create the project
 
-- `customer@fortbite.lk` — Customer
-- `vendor@fortbite.lk` — Cafe Vendor for Pedlar Street Roasters
+1. Create a project at [supabase.com/dashboard](https://supabase.com/dashboard) and save the database password.
+2. Choose **Connect** and copy the **Session pooler** connection string (port 5432). The direct host is IPv6-only on most plans.
+3. In the database settings, under **SSL Configuration**, turn on **Enforce SSL** and download the CA certificate, for example to `backend/supabase-ca.crt`.
 
-Backend tests: `npm test` (uses an in-memory fake database, no MySQL needed).
+### 2. Configure the backend
+
+Requirements: Node.js 18+.
+
+```bash
+cd backend
+npm install
+cp .env.example .env
+```
+
+Fill in `backend/.env` (git-ignored):
+
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | API connection. The session pooler string with the user changed to `fortbite_api.<project-ref>` and a **new** password you choose (16+ letters and digits) |
+| `MIGRATION_DATABASE_URL` | The session pooler string as copied (user `postgres.<project-ref>`). Used only by the `db:*` and `vendor:link` scripts |
+| `DATABASE_CA_CERT_PATH` | Path to the downloaded certificate, relative to `backend/` (or `DATABASE_CA_CERT` with the PEM text) |
+| `JWT_SECRET` | Session signing key. Production refuses to start without 32+ random characters |
+| `DB_POOL_MAX` | Optional, default 10 |
+
+Percent-encode special characters in passwords (`@` becomes `%40`).
+
+### 3. Create the tables and start
+
+```bash
+npm run db:init      # migrations, API role login, 3 sample cafes and 10 menu items
+npm start            # http://localhost:3000
+```
+
+| Command | What it does |
+| --- | --- |
+| `npm run db:init` | Migrations plus sample data. Safe to repeat; never overwrites existing rows |
+| `npm run db:migrate` | Migrations only |
+| `npm run db:seed:demo` | Development only: creates `customer@fortbite.lk` and `vendor@fortbite.lk` with your `DEMO_PASSWORD`. Add `-- --allow-remote` for a development Supabase project |
+| `npm run db:migrate-mysql` | Copies an existing MySQL database (below) |
+| `npm run vendor:link -- <email> <cafe-id>` | Makes an existing account the vendor for a cafe |
+
+Migrations are in `supabase/migrations/` and share the Supabase CLI's history table, so `supabase db push` also works. Never run `supabase db reset --linked`: it erases the database.
+
+### Vendor accounts
+
+Anyone could previously register as the vendor of any cafe. Now the cafe owner signs up as a **Customer**, an operator runs `npm run vendor:link`, and the owner signs in again as **Cafe Vendor**. For development, `ALLOW_VENDOR_SELF_REGISTRATION=true` restores in-app vendor sign-up; it is ignored when `NODE_ENV=production`.
+
+### Moving existing MySQL data
+
+MySQL is only read, never changed. Start from an empty project:
+
+```bash
+npm run db:migrate                      # not db:init: the sample rows would clash
+npm run db:migrate-mysql -- --dry-run   # checks the data, writes nothing
+npm run db:migrate-mysql
+```
+
+Set `MYSQL_*` in `.env` first (old `DB_*` values are also recognised). Stop the old API so no orders arrive mid-copy. The script keeps IDs, password hashes and relationships, checks row counts and order totals, continues the ID sequences, and commits only if everything matches.
+
+### Deploying
+
+Host `backend/` on any Node.js service with HTTPS:
+
+- Set `NODE_ENV=production`, `DATABASE_URL`, `DATABASE_CA_CERT` (or the path) and a new `JWT_SECRET` in the host's secret settings. Do **not** set `MIGRATION_DATABASE_URL` there.
+- Install with `npm ci --omit=dev`, start with `npm start`, health check `/api/v1/health`.
+- Run migrations from your own machine before deploying.
+- Keep `DB_POOL_MAX` × instances below your Supabase connection limit.
+
+### Troubleshooting
+
+The API answers `503` while the database is unusable and logs a `hint` with the cause.
+
+| Log code | Fix |
+| --- | --- |
+| `SELF_SIGNED_CERT_IN_CHAIN`, `UNABLE_TO_VERIFY_LEAF_SIGNATURE` | Set `DATABASE_CA_CERT_PATH` |
+| `ENETUNREACH`, `EHOSTUNREACH`, `ENOTFOUND` | Use the session pooler host; check the project is not paused |
+| `28P01`, `28000` | Check the `DATABASE_URL` password, then run `npm run db:migrate` to set it on the role |
+| `tenant or user not found` | Pooler users need the suffix: `fortbite_api.<project-ref>` |
+| `42P01`, `3F000`, `42501` | Run `npm run db:migrate` |
+| `53300` | Lower `DB_POOL_MAX` |
+
+### Rolling back
+
+The MySQL database is left untouched, so rolling back means running the previous code against it:
+
+1. Copy `backend/.env` somewhere safe: older commits contain that file, so checking one out overwrites yours.
+2. Stop the API and check out the last commit before the migration (`3cf62f2`).
+3. Run `npm install`, restore the old `DB_*` settings, and `npm start`.
+4. Point the app back via Profile → Server address if the URL changed.
+
+Orders placed on Supabase after the switch are not copied back; export them first. Keep the Supabase project until you are sure.
+
+### Backend tests
+
+```bash
+npm test
+```
+
+The integration tests need a **local** PostgreSQL server (such as `supabase start`). Each run creates and drops its own temporary database, and creates the `fortbite_api` role on that server.
+
+```bash
+TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm run test:integration
+```
+
+Add `TEST_MYSQL_PORT` (and `TEST_MYSQL_USER`, `TEST_MYSQL_PASSWORD`) to include the MySQL migration test.
 
 ## Running the app
 
@@ -71,17 +168,21 @@ flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000
 
 `10.0.2.2` is the host machine from the Android emulator. On a physical phone use your PC's LAN IP (for example `http://192.168.1.20:3000`). The address can also be changed at runtime in Profile → Server address.
 
-Build the APK: `flutter build apk --release --dart-define=API_BASE_URL=http://<your-ip>:3000`
+Build the APK against a deployed backend: `flutter build apk --release --dart-define=API_BASE_URL=https://<your-api-host>`
+
+Requires a Flutter release with Dart 3.13.5 or newer (see `pubspec.yaml`).
 
 Tests: `flutter test` · Static analysis: `flutter analyze`
 
+To also test offline sync against a running development backend: `flutter test test/integration --dart-define=LIVE_API_URL=http://localhost:3000`
+
 ## API
 
-All routes are under `/api`. Authenticated routes need `Authorization: Bearer <token>`.
+All routes are under `/api/v1`. Authenticated routes need `Authorization: Bearer <token>`.
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| POST | `/auth/register` | – | Create customer or vendor account |
+| POST | `/auth/register` | – | Create a customer account (vendor: see above) |
 | POST | `/auth/login` | – | Sign in, returns token |
 | GET | `/auth/me` | user | Current account |
 | GET | `/cafes` | – | Cafes with menus |

@@ -5,7 +5,7 @@ const {
   requireOrderItems,
   requirePositiveInt,
   requireUuid,
-  toMysqlDate,
+  toTimestamp,
 } = require('../utils/validation');
 
 const STATUS_TRANSITIONS = {
@@ -39,15 +39,16 @@ function formatOrder(order, items) {
 }
 
 async function fetchOrders(db, whereSql, params) {
-  const [orders] = await db.query(
-    `SELECT * FROM orders WHERE ${whereSql} ORDER BY created_at DESC LIMIT 200`,
+  const { rows: orders } = await db.query(
+    `SELECT * FROM fortbite.orders WHERE ${whereSql} ORDER BY created_at DESC, id DESC LIMIT 200`,
     params
   );
   if (orders.length === 0) return [];
 
-  const [items] = await db.query('SELECT * FROM order_items WHERE order_uuid IN (?)', [
-    orders.map((o) => o.order_uuid),
-  ]);
+  const { rows: items } = await db.query(
+    'SELECT * FROM fortbite.order_items WHERE order_uuid = ANY($1::uuid[]) ORDER BY id',
+    [orders.map((o) => o.order_uuid)]
+  );
   const itemsByOrder = new Map();
   for (const item of items) {
     if (!itemsByOrder.has(item.order_uuid)) itemsByOrder.set(item.order_uuid, []);
@@ -57,7 +58,7 @@ async function fetchOrders(db, whereSql, params) {
 }
 
 async function fetchOrder(db, orderUuid) {
-  const [order] = await fetchOrders(db, 'order_uuid = ?', [orderUuid]);
+  const [order] = await fetchOrders(db, 'order_uuid = $1', [orderUuid]);
   return order || null;
 }
 
@@ -69,95 +70,124 @@ function parseIncomingOrder(raw) {
     status: raw.status === 'cancelled' ? 'cancelled' : 'pending',
     table_number: optionalText(raw.table_number ?? raw.tableNumber, 'Table number', 40),
     pickup_note: optionalText(raw.pickup_note ?? raw.pickupNote, 'Pickup note', 140),
-    created_at: toMysqlDate(raw.created_at ?? raw.createdAt),
+    created_at: toTimestamp(raw.created_at ?? raw.createdAt),
   };
 }
 
-async function assertItemsBelongToCafe(connection, cafeId, items) {
+/**
+ * Replaces client-supplied names and prices with trusted ones. Lines already on
+ * the order keep the price the customer agreed to; new lines use today's menu.
+ */
+async function priceItems(client, cafeId, items, orderUuid) {
   const ids = [...new Set(items.map((i) => i.menu_item_id))];
-  const [rows] = await connection.query(
-    'SELECT id FROM menu_items WHERE cafe_id = ? AND id IN (?)',
+  const { rows: menu } = await client.query(
+    'SELECT id, name, price_lkr FROM fortbite.menu_items WHERE cafe_id = $1 AND id = ANY($2::int[])',
     [cafeId, ids]
   );
-  if (rows.length !== ids.length) {
+  if (menu.length !== ids.length) {
     throw new ValidationError('One or more items are no longer on this cafe menu.');
   }
+  const trusted = new Map(menu.map((m) => [m.id, { name: m.name, price: Number(m.price_lkr) }]));
+
+  if (orderUuid) {
+    const { rows: agreed } = await client.query(
+      'SELECT menu_item_id, name, unit_price_lkr FROM fortbite.order_items WHERE order_uuid = $1',
+      [orderUuid]
+    );
+    for (const line of agreed) {
+      trusted.set(line.menu_item_id, { name: line.name, price: Number(line.unit_price_lkr) });
+    }
+  }
+  return items.map((item) => ({
+    ...item,
+    name: trusted.get(item.menu_item_id).name,
+    unit_price_lkr: trusted.get(item.menu_item_id).price,
+  }));
 }
 
-async function replaceItems(connection, orderUuid, items) {
-  await connection.query('DELETE FROM order_items WHERE order_uuid = ?', [orderUuid]);
+async function replaceItems(client, orderUuid, items) {
+  await client.query('DELETE FROM fortbite.order_items WHERE order_uuid = $1', [orderUuid]);
   for (const item of items) {
-    await connection.query(
-      `INSERT INTO order_items (order_uuid, menu_item_id, name, unit_price_lkr, quantity, note)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+    await client.query(
+      `INSERT INTO fortbite.order_items
+         (order_uuid, menu_item_id, name, unit_price_lkr, quantity, note)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
       [orderUuid, item.menu_item_id, item.name, item.unit_price_lkr, item.quantity, item.note]
     );
   }
 }
 
+async function lockOrder(client, orderUuid) {
+  const { rows } = await client.query(
+    'SELECT user_id, cafe_id, status FROM fortbite.orders WHERE order_uuid = $1 FOR UPDATE',
+    [orderUuid]
+  );
+  return rows[0];
+}
+
+/** Returns false if a concurrent retry already inserted the same order UUID. */
+async function insertOrder(client, userId, order) {
+  const { rows: cafes } = await client.query('SELECT name FROM fortbite.cafes WHERE id = $1', [
+    order.cafe_id,
+  ]);
+  if (cafes.length === 0) throw new ValidationError('Cafe not found for queued order.');
+  const items = await priceItems(client, order.cafe_id, order.items);
+
+  const { rowCount } = await client.query(
+    `INSERT INTO fortbite.orders
+       (order_uuid, user_id, cafe_id, cafe_name, total_amount, status, is_synced, table_number, pickup_note, created_at)
+     VALUES ($1, $2, $3, $4, $5, 'pending', TRUE, $6, $7, $8)
+     ON CONFLICT (order_uuid) DO NOTHING`,
+    [
+      order.order_uuid,
+      userId,
+      order.cafe_id,
+      cafes[0].name,
+      orderTotal(items),
+      order.table_number,
+      order.pickup_note,
+      order.created_at,
+    ]
+  );
+  if (rowCount === 0) return false;
+  await replaceItems(client, order.order_uuid, items);
+  return true;
+}
+
 /**
  * Applies one offline-queued order using a server-wins conflict policy:
  * a client edit is accepted only while the server copy is still pending.
+ * Must run inside a transaction; the row lock serialises customer and cafe edits.
  */
-async function applySyncedOrder(connection, userId, raw) {
+async function applySyncedOrder(client, userId, raw) {
   const order = parseIncomingOrder(raw);
-  const [existingRows] = await connection.query(
-    'SELECT user_id, status FROM orders WHERE order_uuid = ? FOR UPDATE',
-    [order.order_uuid]
-  );
-  const existing = existingRows[0];
+  const outcome = (result) => ({ order_uuid: order.order_uuid, result });
 
-  if (existing && String(existing.user_id) !== String(userId)) {
-    return { order_uuid: order.order_uuid, result: 'rejected' };
-  }
-
+  let existing = await lockOrder(client, order.order_uuid);
   if (!existing) {
-    if (order.status === 'cancelled') {
-      return { order_uuid: order.order_uuid, result: 'discarded' };
-    }
-    const [cafes] = await connection.query('SELECT name FROM cafes WHERE id = ? LIMIT 1', [
-      order.cafe_id,
-    ]);
-    if (cafes.length === 0) throw new ValidationError('Cafe not found for queued order.');
-    await assertItemsBelongToCafe(connection, order.cafe_id, order.items);
-
-    await connection.query(
-      `INSERT INTO orders
-        (order_uuid, user_id, cafe_id, cafe_name, total_amount, status, is_synced, table_number, pickup_note, created_at)
-       VALUES (?, ?, ?, ?, ?, 'pending', TRUE, ?, ?, ?)`,
-      [
-        order.order_uuid,
-        String(userId),
-        order.cafe_id,
-        cafes[0].name,
-        orderTotal(order.items),
-        order.table_number,
-        order.pickup_note,
-        order.created_at,
-      ]
-    );
-    await replaceItems(connection, order.order_uuid, order.items);
-    return { order_uuid: order.order_uuid, result: 'created' };
+    if (order.status === 'cancelled') return outcome('discarded');
+    if (await insertOrder(client, userId, order)) return outcome('created');
+    existing = await lockOrder(client, order.order_uuid);
   }
 
-  if (existing.status !== 'pending') {
-    return { order_uuid: order.order_uuid, result: 'conflict' };
-  }
+  if (String(existing.user_id) !== String(userId)) return outcome('rejected');
+  if (existing.status !== 'pending') return outcome('conflict');
 
   if (order.status === 'cancelled') {
-    await connection.query("UPDATE orders SET status = 'cancelled' WHERE order_uuid = ?", [
+    await client.query("UPDATE fortbite.orders SET status = 'cancelled' WHERE order_uuid = $1", [
       order.order_uuid,
     ]);
-    return { order_uuid: order.order_uuid, result: 'cancelled' };
+    return outcome('cancelled');
   }
 
-  await assertItemsBelongToCafe(connection, order.cafe_id, order.items);
-  await connection.query(
-    'UPDATE orders SET total_amount = ?, table_number = ?, pickup_note = ? WHERE order_uuid = ?',
-    [orderTotal(order.items), order.table_number, order.pickup_note, order.order_uuid]
+  const items = await priceItems(client, existing.cafe_id, order.items, order.order_uuid);
+  await client.query(
+    `UPDATE fortbite.orders SET total_amount = $1, table_number = $2, pickup_note = $3
+     WHERE order_uuid = $4`,
+    [orderTotal(items), order.table_number, order.pickup_note, order.order_uuid]
   );
-  await replaceItems(connection, order.order_uuid, order.items);
-  return { order_uuid: order.order_uuid, result: 'updated' };
+  await replaceItems(client, order.order_uuid, items);
+  return outcome('updated');
 }
 
 function canTransition(from, to) {

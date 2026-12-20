@@ -1,0 +1,14 @@
+# Minimal Supabase CLI configuration. The app tables live in the private
+# "fortbite" schema, which is deliberately absent from [api].schemas.
+project_id = "fortbite"
+
+[api]
+enabled = true
+schemas = ["public", "graphql_public"]
+
+[db]
+major_version = 17
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
