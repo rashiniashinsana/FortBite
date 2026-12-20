@@ -65,10 +65,11 @@ Requirements: Node.js 18+.
 ```bash
 cd backend
 npm install
-cp .env.example .env
+npm run env:setup   # asks for the pooler string and password, writes backend/.env
+npm run db:check    # read-only: shows which project you are about to change
 ```
 
-Fill in `backend/.env` (git-ignored):
+Or copy `.env.example` to `backend/.env` (git-ignored) and fill it in by hand:
 
 | Variable | Purpose |
 | --- | --- |

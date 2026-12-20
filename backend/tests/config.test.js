@@ -6,6 +6,7 @@ const request = require('supertest');
 
 const { createApp } = require('../app');
 const { buildConnectionConfig } = require('../config/database');
+const { buildSettings, mergeEnv, parsePoolerUrl } = require('../scripts/setup-env');
 const { assertSecretConfigured } = require('../utils/security');
 const { withTransaction } = require('../utils/transaction');
 const { toTimestamp } = require('../utils/validation');
@@ -31,6 +32,25 @@ describe('database configuration', () => {
       () => buildConnectionConfig('postgresql://u:hunter2@bad host/db', {}),
       (err) => !err.message.includes('hunter2')
     );
+  });
+});
+
+describe('env setup', () => {
+  const pooler = 'postgresql://postgres.abcdefghijklmnopqrst:[YOUR-PASSWORD]@aws-0-ap-south-1.pooler.supabase.com:5432/postgres';
+
+  it('builds working URLs and keeps unrelated settings', () => {
+    const current = 'PORT=3000\nDB_USER=root\nJWT_SECRET=old\n';
+    const env = mergeEnv(current, buildSettings(parsePoolerUrl(pooler), 'p@ss/w:rd#1', 'ca.crt', current));
+    const value = (key) => env.match(new RegExp(`^${key}=(.*)$`, 'm'))[1];
+    assert.equal(buildConnectionConfig(value('MIGRATION_DATABASE_URL'), {}).password, 'p@ss/w:rd#1');
+    assert.equal(buildConnectionConfig(value('DATABASE_URL'), {}).user, 'fortbite_api.abcdefghijklmnopqrst');
+    assert.match(env, /^DB_USER=root$/m);
+    assert.equal(env.match(/^JWT_SECRET=/gm).length, 1);
+  });
+
+  it('rejects the direct host and the transaction pooler', () => {
+    assert.throws(() => parsePoolerUrl(pooler.replace(':5432', ':6543')), /Session pooler/);
+    assert.throws(() => parsePoolerUrl('postgresql://postgres:x@db.abc.supabase.co:5432/postgres'));
   });
 });
 

@@ -49,6 +49,8 @@ app.*.map.json
 
 # Node.js backend secrets and dependencies
 backend/.env
+backend/.env.*
+!backend/.env.example
 backend/node_modules/
 node_modules/
 .env

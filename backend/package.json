@@ -5,6 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "env:setup": "node scripts/setup-env.js",
+    "db:check": "node scripts/check-db.js",
     "db:init": "node scripts/init-db.js",
     "db:migrate": "node scripts/init-db.js --no-seed",
     "db:seed:demo": "node scripts/seed-demo.js",
