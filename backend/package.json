@@ -11,6 +11,7 @@
     "db:migrate": "node scripts/init-db.js --no-seed",
     "db:seed:demo": "node scripts/seed-demo.js",
     "db:migrate-mysql": "node scripts/migrate-from-mysql.js",
+    "db:clean-test-data": "node scripts/clean-test-data.js",
     "vendor:link": "node scripts/link-vendor.js",
     "test": "node --test \"tests/*.test.js\"",
     "test:integration": "node --test --test-timeout=30000 \"tests/integration/*.test.js\""

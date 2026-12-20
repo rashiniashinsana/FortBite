@@ -18,6 +18,33 @@ An offline-first Flutter app for discovering and ordering from artisan cafes ins
 | Incoming Orders | Vendor | Move orders pending → preparing → ready → completed |
 | Profile | All | Account, pending sync count, server address, sign out |
 
+## Quick start
+
+With a Supabase project and `backend/.env` already set up (see [Database](#database-supabase-postgresql)):
+
+```bash
+cd backend
+npm install
+npm run db:check    # optional: shows which database is in use
+npm start           # keep this running
+```
+
+Then, with an Android emulator open, in a second terminal at the repository root:
+
+```bash
+flutter pub get
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000
+```
+
+Demo sign-ins, created by `npm run db:seed:demo`, use the `DEMO_PASSWORD` in your `backend/.env`:
+
+| Role | Email |
+| --- | --- |
+| Customer | `customer@fortbite.lk` |
+| Cafe Vendor (Pedlar Street Roasters) | `vendor@fortbite.lk` |
+
+To demonstrate offline ordering: sign in, turn on airplane mode, place an order, then turn airplane mode off. The order changes from **Queued** to **Synced** by itself.
+
 ## Architecture
 
 Feature-first Clean Architecture with Riverpod:
@@ -36,11 +63,12 @@ Features: `auth`, `food_directory`, `orders`, `vendor_admin`, `loyalty`, `brew_g
 ### Offline behaviour
 
 - Cafes and menus are cached in Hive; the directory works with no signal.
-- Orders are saved to Hive first, shown as a QR counter pass, and pushed to `POST /api/v1/orders/sync` when online. Reconnecting triggers an automatic sync.
+- Orders are saved to Hive first, shown as a QR counter pass, and pushed to `POST /api/v1/orders/sync` when online. Reconnecting, signing in or reopening the app sends the queue automatically, five orders at a time.
 - Conflicts: the server wins. A customer edit or cancellation is applied only while the order is still `pending`; otherwise the app keeps the cafe's version and says so.
 - Each order has a UUID made on the phone, so retries never create duplicates. The server sets item prices from the menu; edits keep the price already agreed.
 - Queued orders sync independently: one that cannot be accepted (for example, its item left the menu) stays queued to edit or cancel, and the rest go through.
 - Guest orders stay on the device and are moved to your account when you sign in.
+- Customers see vendor menu changes after pulling to refresh or reopening the app.
 - The vendor menu is readable offline; changes to it need a connection.
 
 ## Database: Supabase PostgreSQL
@@ -94,6 +122,7 @@ npm start            # http://localhost:3000
 | `npm run db:migrate` | Migrations only |
 | `npm run db:seed:demo` | Development only: creates `customer@fortbite.lk` and `vendor@fortbite.lk` with your `DEMO_PASSWORD`. Add `-- --allow-remote` for a development Supabase project |
 | `npm run db:migrate-mysql` | Copies an existing MySQL database (below) |
+| `npm run db:clean-test-data` | Lists accounts left by automated tests; deletes nothing (below) |
 | `npm run vendor:link -- <email> <cafe-id>` | Makes an existing account the vendor for a cafe |
 
 Migrations are in `supabase/migrations/` and share the Supabase CLI's history table, so `supabase db push` also works. Never run `supabase db reset --linked`: it erases the database.
@@ -113,6 +142,16 @@ npm run db:migrate-mysql
 ```
 
 Set `MYSQL_*` in `.env` first (old `DB_*` values are also recognised). Stop the old API so no orders arrive mid-copy. The script keeps IDs, password hashes and relationships, checks row counts and order totals, continues the ID sequences, and commits only if everything matches.
+
+### Removing test data
+
+Live sync tests create throwaway accounts (`live-…@example.com`, `latency-…@example.com`). To remove them:
+
+1. Run `npm run db:check` and confirm the project, then take a backup if it holds real data.
+2. Run `npm run db:clean-test-data` and read the list. Nothing is changed.
+3. Run `npm run db:clean-test-data -- --delete=<number of accounts listed>`.
+
+The deletion is permanent and all-or-nothing, and stops if the number differs. Demo accounts and their orders, other customers, cafes and menus are never matched.
 
 ### Deploying
 
@@ -163,7 +202,7 @@ Add `TEST_MYSQL_PORT` (and `TEST_MYSQL_USER`, `TEST_MYSQL_PASSWORD`) to include 
 
 ## Running the app
 
-```powershell
+```bash
 flutter pub get
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000
 ```
