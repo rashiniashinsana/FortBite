@@ -4,7 +4,7 @@ const { Pool } = require('pg');
 const { buildConnectionConfig } = require('./config/database');
 const logger = require('./utils/logger');
 
-function createPool(connectionString = process.env.DATABASE_URL) {
+function createPool(connectionString = process.env.DATABASE_URL, overrides = {}) {
   const pool = new Pool({
     ...buildConnectionConfig(connectionString),
     max: Number(process.env.DB_POOL_MAX || 10),
@@ -12,6 +12,7 @@ function createPool(connectionString = process.env.DATABASE_URL) {
     idleTimeoutMillis: 5 * 60 * 1000,
     keepAlive: true,
     application_name: 'fortbite-api',
+    ...overrides,
   });
   // Without a listener, a dropped idle connection would crash the process.
   pool.on('error', (err) => {

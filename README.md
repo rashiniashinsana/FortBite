@@ -155,12 +155,29 @@ The deletion is permanent and all-or-nothing, and stops if the number differs. D
 
 ### Deploying
 
-Host `backend/` on any Node.js service with HTTPS:
+The API runs at `https://fortbite-api.vercel.app` on Vercel's free Hobby plan (non-commercial use only), in Dublin beside the database. `api/index.js` is the entry point there, `vercel.json` holds the settings, and `.vercelignore` uploads only the API code.
 
-- Set `NODE_ENV=production`, `DATABASE_URL`, `DATABASE_CA_CERT` (or the path) and a new `JWT_SECRET` in the host's secret settings. Do **not** set `MIGRATION_DATABASE_URL` there.
-- Install with `npm ci --omit=dev`, start with `npm start`, health check `/api/v1/health`.
-- Run migrations from your own machine before deploying.
-- Keep `DB_POOL_MAX` × instances below your Supabase connection limit.
+To deploy a change, from `backend/` with the Vercel CLI signed in:
+
+```bash
+vercel link --project fortbite-api    # once per computer
+vercel deploy --prod
+curl https://fortbite-api.vercel.app/api/v1/health
+```
+
+Production settings are stored in Vercel as secrets:
+
+| Variable | Value |
+| --- | --- |
+| `DATABASE_URL` | The `fortbite_api` connection through the **transaction** pooler: the same string with port `6543` |
+| `DATABASE_CA_CERT` | The text of the Supabase certificate |
+| `JWT_SECRET` | Random, and different from the local one. Changing it signs everyone out |
+
+Never store `MIGRATION_DATABASE_URL` or `DEMO_PASSWORD` there. Run migrations from your own machine before deploying.
+
+On any other Node.js host, set the same variables plus `NODE_ENV=production`, install with `npm ci --omit=dev` and start with `npm start`. Keep `DB_POOL_MAX` × instances below your Supabase connection limit.
+
+Free Supabase projects pause after about a week of low activity; resume them from the dashboard.
 
 ### Troubleshooting
 
@@ -209,7 +226,24 @@ flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000
 
 `10.0.2.2` is the host machine from the Android emulator. On a physical phone use your PC's LAN IP (for example `http://192.168.1.20:3000`). The address can also be changed at runtime in Profile → Server address.
 
-Build the APK against a deployed backend: `flutter build apk --release --dart-define=API_BASE_URL=https://<your-api-host>`
+### Building the release APK
+
+Release builds use the hosted API and accept only HTTPS addresses. Signing details go in `android/key.properties` (git-ignored):
+
+```properties
+storeFile=/absolute/path/to/fortbite-release.jks
+storePassword=...
+keyAlias=fortbite
+keyPassword=...
+```
+
+```bash
+flutter build apk --release
+```
+
+The APK is written to `build/app/outputs/flutter-apk/app-release.apk`. Raise `version` in `pubspec.yaml` for each update. Back up the keystore and its password: updates signed with another key cannot be installed over the existing app. Without `key.properties` the build uses debug keys and must not be distributed.
+
+To use another backend, add `--dart-define=API_BASE_URL=https://<your-api-host>`.
 
 Requires a Flutter release with Dart 3.13.5 or newer (see `pubspec.yaml`).
 

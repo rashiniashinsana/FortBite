@@ -32,6 +32,7 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
+/dist/
 
 # Symbolication related
 app.*.symbols
@@ -56,5 +57,6 @@ node_modules/
 .env
 backend/*.crt
 backend/*.pem
+.vercel/
 supabase/.temp/
 supabase/.branches/

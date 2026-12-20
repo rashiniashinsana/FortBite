@@ -1,0 +1,14 @@
+# Upload only what the API needs; secrets, scripts and tests stay off the server.
+/*
+!/api
+!/config
+!/middleware
+!/public
+!/routes
+!/services
+!/utils
+!/app.js
+!/db.js
+!/package.json
+!/package-lock.json
+!/vercel.json
