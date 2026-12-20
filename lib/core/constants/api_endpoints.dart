@@ -7,7 +7,7 @@ abstract final class ApiEndpoints {
   /// otherwise 10.0.2.2 is the Android emulator's host.
   static const String defaultServerUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: kReleaseMode ? 'https://fortbite-api.vercel.app' : 'http://10.0.2.2:3000',
+    defaultValue: kReleaseMode ? 'https://fortbite-galle.vercel.app' : 'http://10.0.2.2:3000',
   );
 
   static const String _v1 = '/api/v1';

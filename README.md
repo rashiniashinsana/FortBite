@@ -155,14 +155,16 @@ The deletion is permanent and all-or-nothing, and stops if the number differs. D
 
 ### Deploying
 
-The API runs at `https://fortbite-api.vercel.app` on Vercel's free Hobby plan (non-commercial use only), in Dublin beside the database. `api/index.js` is the entry point there, `vercel.json` holds the settings, and `.vercelignore` uploads only the API code.
+The API runs at `https://fortbite-galle.vercel.app` on Vercel's free Hobby plan (non-commercial use only), in Dublin beside the database, in the project owner's Vercel account (`rashini-vithanages-projects`). `api/index.js` is the entry point there, `vercel.json` holds the settings, and `.vercelignore` uploads only the API code.
 
-To deploy a change, from `backend/` with the Vercel CLI signed in:
+To deploy a change, from `backend/`. The separate sign-in folder keeps other Vercel accounts on the computer out of it:
 
 ```bash
-vercel link --project fortbite-api    # once per computer
-vercel deploy --prod
-curl https://fortbite-api.vercel.app/api/v1/health
+alias fortbite-vercel='vercel --global-config ~/.vercel-fortbite --scope rashini-vithanages-projects'
+fortbite-vercel login                          # once per computer
+fortbite-vercel link --project fortbite-galle  # once per computer
+fortbite-vercel deploy --prod
+curl https://fortbite-galle.vercel.app/api/v1/health
 ```
 
 Production settings are stored in Vercel as secrets:
@@ -172,6 +174,8 @@ Production settings are stored in Vercel as secrets:
 | `DATABASE_URL` | The `fortbite_api` connection through the **transaction** pooler: the same string with port `6543` |
 | `DATABASE_CA_CERT` | The text of the Supabase certificate |
 | `JWT_SECRET` | Random, and different from the local one. Changing it signs everyone out |
+
+A firewall rule allows 20 sign-in or sign-up requests a minute from each internet address.
 
 Never store `MIGRATION_DATABASE_URL` or `DEMO_PASSWORD` there. Run migrations from your own machine before deploying.
 
