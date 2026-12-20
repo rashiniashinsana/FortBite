@@ -53,6 +53,8 @@ void main() {
     test('server url', () {
       expect(Validators.serverUrl('192.168.1.2:3000'), isNotNull);
       expect(Validators.serverUrl('http://192.168.1.2:3000'), isNull);
+      expect(Validators.serverUrl('http://192.168.1.2:3000', httpsOnly: true), isNotNull);
+      expect(Validators.serverUrl('https://api.example.com', httpsOnly: true), isNull);
     });
 
     test('formatLkr groups thousands', () {

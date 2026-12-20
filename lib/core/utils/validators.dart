@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 abstract final class Validators {
   static final RegExp _email = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$');
 
@@ -46,11 +48,15 @@ abstract final class Validators {
     return null;
   }
 
-  static String? serverUrl(String? value) {
+  /// Released apps must never send passwords or tokens over plain HTTP.
+  static String? serverUrl(String? value, {bool httpsOnly = kReleaseMode}) {
     final uri = Uri.tryParse(value?.trim() ?? '');
     if (uri == null || !(uri.isScheme('http') || uri.isScheme('https')) || uri.host.isEmpty) {
-      return 'Enter a full URL such as http://192.168.1.20:3000';
+      return httpsOnly
+          ? 'Enter a full URL such as https://api.example.com'
+          : 'Enter a full URL such as http://192.168.1.20:3000';
     }
+    if (httpsOnly && !uri.isScheme('https')) return 'The address must start with https://';
     return null;
   }
 }

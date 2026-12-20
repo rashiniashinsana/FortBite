@@ -3,12 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../constants/api_endpoints.dart';
 import '../storage/hive_boxes.dart';
+import '../utils/validators.dart';
 
 class ApiBaseUrlNotifier extends Notifier<String> {
   @override
   String build() {
     final override = HiveBoxes.userPreferences.get(HiveBoxes.apiBaseUrlKey);
-    return override is String && override.isNotEmpty
+    // Also skips an HTTP address saved by an earlier development build.
+    return override is String && Validators.serverUrl(override) == null
         ? override
         : ApiEndpoints.defaultServerUrl;
   }

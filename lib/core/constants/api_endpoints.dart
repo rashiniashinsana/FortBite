@@ -1,10 +1,13 @@
+import 'package:flutter/foundation.dart';
+
 abstract final class ApiEndpoints {
   /// Server root, overridable at build time:
   /// `flutter build apk --dart-define=API_BASE_URL=http://192.168.1.20:3000`
-  /// and at runtime from the Profile screen. 10.0.2.2 is the Android emulator's host.
+  /// and at runtime from the Profile screen. Release builds use the hosted HTTPS API;
+  /// otherwise 10.0.2.2 is the Android emulator's host.
   static const String defaultServerUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:3000',
+    defaultValue: kReleaseMode ? 'https://fortbite-api.vercel.app' : 'http://10.0.2.2:3000',
   );
 
   static const String _v1 = '/api/v1';
