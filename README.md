@@ -155,17 +155,31 @@ The deletion is permanent and all-or-nothing, and stops if the number differs. D
 
 ### Deploying
 
-The API runs at `https://fortbite-galle.vercel.app` on Vercel's free Hobby plan (non-commercial use only), in Dublin beside the database, in the project owner's Vercel account (`rashini-vithanages-projects`). `api/index.js` is the entry point there, `vercel.json` holds the settings, and `.vercelignore` uploads only the API code.
+The API runs at `https://fortbite-galle.vercel.app` on Vercel's free Hobby plan (non-commercial use only), in Dublin beside the database, in the project owner's Vercel account (`rashini-vithanages-projects`). `api/index.js` is the entry point there, `vercel.json` holds the settings, and `.vercelignore` keeps everything but the API code out of GitHub builds.
 
-To deploy a change, from `backend/`. The separate sign-in folder keeps other Vercel accounts on the computer out of it:
+The project's root directory on Vercel is `backend`. Automatic deployments from GitHub are switched off (Settings > Git > Ignored Build Step is `exit 0`), so pushing to `main` does not change the live API.
+
+Deploy from a separate clean clone, **never from your working folder**: the command uploads the whole folder, which there includes `.env` and the Android signing passwords. The separate sign-in folder keeps other Vercel accounts on the computer out of it.
+
+Once per computer:
 
 ```bash
 alias fortbite-vercel='vercel --global-config ~/.vercel-fortbite --scope rashini-vithanages-projects'
-fortbite-vercel login                          # once per computer
-fortbite-vercel link --project fortbite-galle  # once per computer
-fortbite-vercel deploy --prod
+fortbite-vercel login
+git clone https://github.com/rashiniashinsana/FortBite.git ~/fortbite-deploy
+cd ~/fortbite-deploy
+fortbite-vercel link --project fortbite-galle
+```
+
+To deploy what is on `main`, from the top of that clone:
+
+```bash
+git pull
+fortbite-vercel deploy --prod --local-config backend/vercel.json
 curl https://fortbite-galle.vercel.app/api/v1/health
 ```
+
+To undo a bad deployment, run `fortbite-vercel rollback <previous deployment URL>`. After a rollback, new deployments do not go live by themselves: run `fortbite-vercel promote <new deployment URL>` once they are ready.
 
 Production settings are stored in Vercel as secrets:
 
