@@ -25,9 +25,11 @@ class OrderRepositoryImpl implements OrderRepository {
     this.onAutoSyncCompleted,
   }) {
     _connectivitySubscription = networkInfo.onConnectivityChanged.listen((online) {
-      if (online) unawaited(_autoSync());
+      if (online) unawaited(_autoSync(currentUserId()));
     });
   }
+
+  static const int syncChunkSize = 5;
 
   final OrderLocalDataSource localDataSource;
   final OrderRemoteDataSource remoteDataSource;
@@ -35,16 +37,22 @@ class OrderRepositoryImpl implements OrderRepository {
   final String Function() currentUserId;
   final void Function(SyncSummary summary)? onAutoSyncCompleted;
   StreamSubscription<bool>? _connectivitySubscription;
+  final Set<String> _autoSyncing = {};
 
   void dispose() => unawaited(_connectivitySubscription?.cancel());
 
   bool _canReachServer(String userId) => userId != guestUserId;
 
-  Future<void> _autoSync() async {
-    final result = await syncPendingOrders(currentUserId());
-    result.fold((_) {}, (summary) {
-      if (!summary.isEmpty) onAutoSyncCompleted?.call(summary);
-    });
+  Future<void> _autoSync(String userId) async {
+    if (!_autoSyncing.add(userId)) return;
+    try {
+      final result = await syncPendingOrders(userId);
+      result.fold((_) {}, (summary) {
+        if (!summary.isEmpty) onAutoSyncCompleted?.call(summary);
+      });
+    } finally {
+      _autoSyncing.remove(userId);
+    }
   }
 
   Future<SyncSummary> _pushAndApply(List<OrderHiveModel> orders) async {
@@ -66,6 +74,38 @@ class OrderRepositoryImpl implements OrderRepository {
       }
     }
     return SyncSummary(synced: synced, conflicts: conflicts, rejected: rejected);
+  }
+
+  /// Sends the queue in small requests, so a long one cannot hit the request
+  /// timeout and every finished chunk is kept if the signal drops again.
+  Future<Either<Failure, SyncSummary>> _pushInChunks(List<OrderHiveModel> pending) async {
+    var total = const SyncSummary();
+    AppException? error;
+    for (var start = 0; start < pending.length; start += syncChunkSize) {
+      final chunk = pending.skip(start).take(syncChunkSize).toList();
+      try {
+        final part = await _pushAndApply(chunk);
+        total = SyncSummary(
+          synced: total.synced + part.synced,
+          conflicts: total.conflicts + part.conflicts,
+          rejected: total.rejected + part.rejected,
+        );
+      } on ServerException catch (e) {
+        error ??= e;
+        // 400 means no order in this chunk was acceptable; later ones still may be.
+        if (e.statusCode != 400) break;
+        total = SyncSummary(
+          synced: total.synced,
+          conflicts: total.conflicts,
+          rejected: total.rejected + chunk.length,
+        );
+      } on AppException catch (e) {
+        error ??= e;
+        break;
+      }
+    }
+    final madeProgress = total.synced > 0 || total.conflicts > 0;
+    return error != null && !madeProgress ? Left(failureFromException(error)) : Right(total);
   }
 
   /// Pushes one locally-changed order if possible. Offline/server errors keep it queued.
@@ -101,18 +141,23 @@ class OrderRepositoryImpl implements OrderRepository {
   }
 
   @override
-  Future<Either<Failure, List<OrderEntity>>> getOrderHistory(String userId) async {
+  Future<Either<Failure, List<OrderEntity>>> getOrderHistory(
+    String userId, {
+    bool localOnly = false,
+  }) async {
     try {
       final localOrders = await localDataSource.getOrdersByUser(userId);
-      List<OrderEntity> localOnly() => localOrders.map((m) => m.toEntity()).toList();
+      List<OrderEntity> localCopy() => localOrders.map((m) => m.toEntity()).toList();
 
-      if (!_canReachServer(userId) || !await networkInfo.isConnected) {
-        return Right(localOnly());
+      if (localOnly || !_canReachServer(userId) || !await networkInfo.isConnected) {
+        return Right(localCopy());
       }
 
       try {
         final remoteOrders = await remoteDataSource.getOrderHistory();
-        final queued = {for (final o in localOrders.where((o) => !o.isSynced)) o.orderUuid: o};
+        // Read again: an order may have been placed or edited during the request.
+        final unsynced = await localDataSource.getUnsyncedOrders(userId);
+        final queued = {for (final o in unsynced) o.orderUuid: o};
         for (final order in remoteOrders) {
           if (!queued.containsKey(order.orderUuid)) await localDataSource.saveOrder(order);
         }
@@ -125,7 +170,7 @@ class OrderRepositoryImpl implements OrderRepository {
             ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
         );
       } on AppException {
-        return Right(localOnly());
+        return Right(localCopy());
       }
     } on CacheException catch (e) {
       return Left(CacheFailure(e.message));
@@ -189,7 +234,7 @@ class OrderRepositoryImpl implements OrderRepository {
     try {
       final pending = await localDataSource.getUnsyncedOrders(userId);
       if (pending.isEmpty) return const Right(SyncSummary());
-      return Right(await _pushAndApply(pending));
+      return await _pushInChunks(pending);
     } on AppException catch (e) {
       return Left(failureFromException(e));
     }
@@ -205,5 +250,12 @@ class OrderRepositoryImpl implements OrderRepository {
     } on CacheException catch (e) {
       return Left(CacheFailure(e.message));
     }
+  }
+
+  @override
+  Future<void> syncOnSessionStart(String userId) async {
+    if (!_canReachServer(userId)) return;
+    await claimGuestOrders(userId);
+    await _autoSync(userId);
   }
 }

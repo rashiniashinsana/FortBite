@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -173,13 +175,25 @@ class OrderHistoryNotifier extends AsyncNotifier<List<OrderEntity>> {
     return _fetch(userId);
   }
 
-  Future<List<OrderEntity>> _fetch(String userId) async {
-    final result = await ref.read(getOrderHistoryUseCaseProvider)(userId);
+  Future<List<OrderEntity>> _fetch(String userId, {bool localOnly = false}) async {
+    final result = await ref.read(getOrderHistoryUseCaseProvider)(userId, localOnly: localOnly);
     return result.fold((failure) => throw failure, (orders) => orders);
   }
 
-  Future<void> refresh() async {
-    state = await AsyncValue.guard(() => _fetch(_userId));
+  int _latestRefresh = 0;
+
+  Future<void> refresh({bool localOnly = false}) async {
+    final current = ++_latestRefresh;
+    final orders = await AsyncValue.guard(() => _fetch(_userId, localOnly: localOnly));
+    // A slow, older refresh must not replace what a newer one already showed.
+    if (ref.mounted && current == _latestRefresh) state = orders;
+  }
+
+  /// Shows a change already saved on this phone at once, instead of making the
+  /// customer wait for the server (up to a full timeout on a dead connection).
+  Future<void> _showLocalThenRefresh() async {
+    await refresh(localOnly: true);
+    if (ref.mounted) unawaited(refresh());
   }
 
   /// Returns the saved order, or an error message.
@@ -211,7 +225,7 @@ class OrderHistoryNotifier extends AsyncNotifier<List<OrderEntity>> {
     return result.fold((failure) => (null, failure.message), (saved) async {
       ref.read(cartProvider.notifier).clearCart();
       await ref.read(loyaltyProvider.notifier).addStamp();
-      await refresh();
+      await _showLocalThenRefresh();
       return (saved, null);
     });
   }
@@ -228,13 +242,13 @@ class OrderHistoryNotifier extends AsyncNotifier<List<OrderEntity>> {
       tableNumber: tableNumber,
       pickupNote: pickupNote,
     );
-    await refresh();
+    await _showLocalThenRefresh();
     return result.fold((failure) => failure.message, (_) => null);
   }
 
   Future<String?> cancelOrder(String orderUuid) async {
     final result = await ref.read(cancelOrderUseCaseProvider)(orderUuid);
-    await refresh();
+    await _showLocalThenRefresh();
     return result.fold((failure) => failure.message, (_) => null);
   }
 

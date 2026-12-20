@@ -79,12 +79,20 @@ class ScriptedOrderRemote implements OrderRemoteDataSource {
   final Set<String> rejectedUuids = {};
   OrderStatus serverStatus = OrderStatus.pending;
   bool throwNetworkError = false;
+  int? failAfterPushes;
+  int historyRequests = 0;
+  List<OrderHiveModel> history = const [];
+  Future<void> Function()? beforeHistoryReturns;
   final List<List<OrderHiveModel>> pushes = [];
 
   @override
   Future<List<OrderSyncResult>> syncOrders(List<OrderHiveModel> orders) async {
     if (throwNetworkError) throw const NetworkException();
+    if (failAfterPushes == pushes.length) throw const NetworkException();
     pushes.add(orders);
+    if (orders.every((o) => rejectedUuids.contains(o.orderUuid))) {
+      throw const ServerException('Not on this menu.', 400);
+    }
     return [
       for (final o in orders)
         if (rejectedUuids.contains(o.orderUuid))
@@ -101,7 +109,11 @@ class ScriptedOrderRemote implements OrderRemoteDataSource {
   }
 
   @override
-  Future<List<OrderHiveModel>> getOrderHistory() async => const [];
+  Future<List<OrderHiveModel>> getOrderHistory() async {
+    historyRequests++;
+    await beforeHistoryReturns?.call();
+    return history;
+  }
 }
 
 OrderEntity _order({String uuid = 'o-1', String userId = '7'}) => OrderEntity(
@@ -193,6 +205,42 @@ void main() {
     expect(local.store['bad']!.isSynced, isFalse);
   });
 
+  group('a long offline queue', () {
+    Future<void> queue(int count) async {
+      network.online = false;
+      for (var i = 0; i < count; i++) {
+        await repo.createOrder(_order(uuid: 'q-$i'));
+      }
+      network.online = true;
+    }
+
+    int queued() => local.store.values.where((o) => !o.isSynced).length;
+
+    test('is sent in chunks of five', () async {
+      await queue(12);
+      final summary = (await repo.syncPendingOrders('7')).getRight().toNullable()!;
+      expect(summary.synced, 12);
+      expect(remote.pushes.map((p) => p.length), [5, 5, 2]);
+      expect(queued(), 0);
+    });
+
+    test('keeps finished chunks when the signal drops midway', () async {
+      await queue(12);
+      remote.failAfterPushes = 1;
+      final summary = (await repo.syncPendingOrders('7')).getRight().toNullable()!;
+      expect(summary.synced, 5);
+      expect(queued(), 7);
+    });
+
+    test('continues past a chunk where every order is refused', () async {
+      await queue(7);
+      remote.rejectedUuids.addAll([for (var i = 0; i < 5; i++) 'q-$i']);
+      final summary = (await repo.syncPendingOrders('7')).getRight().toNullable()!;
+      expect((summary.synced, summary.rejected), (2, 5));
+      expect(queued(), 5);
+    });
+  });
+
   test('edit conflict keeps the cafe version and reports it', () async {
     network.online = false;
     await repo.createOrder(_order());
@@ -235,5 +283,43 @@ void main() {
     expect(claimed.getRight().toNullable(), 1);
     final summary = await repo.syncPendingOrders('7');
     expect(summary.getRight().toNullable()?.synced, 1);
+  });
+
+  test('opening a session sends guest and left-over orders without a manual sync', () async {
+    network.online = false;
+    await repo.createOrder(_order(uuid: 'guest', userId: guestUserId));
+    await repo.createOrder(_order(uuid: 'left-over'));
+    network.online = true;
+
+    await repo.syncOnSessionStart(guestUserId);
+    expect(remote.pushes, isEmpty);
+
+    // A second trigger while the first is running must not send the queue twice.
+    await Future.wait([repo.syncOnSessionStart('7'), repo.syncOnSessionStart('7')]);
+    expect(remote.pushes, hasLength(1));
+    expect(local.store.values.every((o) => o.isSynced && o.userId == '7'), isTrue);
+  });
+
+  test('local history does not wait for the server', () async {
+    await repo.createOrder(_order());
+    final orders = await repo.getOrderHistory('7', localOnly: true);
+    expect(orders.getRight().toNullable(), hasLength(1));
+    expect(remote.historyRequests, 0);
+  });
+
+  test('an edit made while history is loading is not overwritten', () async {
+    await repo.createOrder(_order());
+    remote.history = [local.store['o-1']!];
+    remote.beforeHistoryReturns = () async {
+      await local.updateOrder(
+        orderUuid: 'o-1',
+        items: _order().items,
+        tableNumber: 'Moved to garden',
+      );
+    };
+
+    final orders = (await repo.getOrderHistory('7')).getRight().toNullable()!;
+    expect(orders.single.tableNumber, 'Moved to garden');
+    expect(local.store['o-1']!.isSynced, isFalse);
   });
 }

@@ -9,7 +9,7 @@ class GetOrderHistoryUseCase {
 
   final OrderRepository _repository;
 
-  Future<Either<Failure, List<OrderEntity>>> call(String userId) {
-    return _repository.getOrderHistory(userId);
+  Future<Either<Failure, List<OrderEntity>>> call(String userId, {bool localOnly = false}) {
+    return _repository.getOrderHistory(userId, localOnly: localOnly);
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -105,6 +107,14 @@ class _MainLayoutScreenState extends ConsumerState<MainLayoutScreen> {
           _Tab('Brew Guide', Icons.coffee_outlined, Icons.coffee_rounded, BrewGuideScreen()),
           _Tab('Passport', Icons.loyalty_outlined, Icons.loyalty_rounded, LoyaltyPassportScreen()),
         ];
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.user.isVendor) {
+      unawaited(ref.read(orderRepositoryProvider).syncOnSessionStart(widget.user.id));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
